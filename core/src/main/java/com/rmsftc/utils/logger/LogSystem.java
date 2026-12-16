@@ -42,4 +42,13 @@ public interface LogSystem {
                      double timeStampMs) {
         log(level, caption, data, timeStampMs);
     }
+
+    /**
+     * Flushes anything this sink has buffered (an async file writer's
+     * queue, say) so delivered events reach their destination.
+     * {@link Logger#flush()} calls this on every attached sink, and
+     * {@link CrashCapture} flushes before delegating a crash. The
+     * default does nothing — most sinks are unbuffered.
+     */
+    default void flush() {}
 }
