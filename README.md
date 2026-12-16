@@ -1,5 +1,5 @@
 # FTCUtils
-FTC Utils — small reusable utilities for FTC robot code (pure JVM `core` and `telemetry` + FTC-facing `ftc`).
+FTC Utils — small reusable utilities for FTC robot code (pure JVM `logger`, `core`, and `telemetry` + FTC-facing `ftc`; `core` re-exports `logger` via `api(project(":logger"))`, so logging API is unchanged for core consumers).
 
 ## Core (`com.rmsftc.utils`)
 

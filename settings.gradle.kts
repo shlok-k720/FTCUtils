@@ -17,6 +17,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "FTCUtils"
 
+include(":logger")
 include(":core")
 include(":ftc")
 include(":telemetry")

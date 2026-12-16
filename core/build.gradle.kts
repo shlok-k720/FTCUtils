@@ -19,6 +19,10 @@ kotlin {
 }
 
 dependencies {
+    // Logging lives in :logger; re-exported so core consumers keep the
+    // same Logger/LogType API without declaring a new dependency.
+    api(project(":logger"))
+
     // Kotlin types appear in the public API (LimiterConfig), so the stdlib
     // must be visible to consumers too. kotlin("stdlib") follows the plugin version.
     api(kotlin("stdlib"))
