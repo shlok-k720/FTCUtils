@@ -140,7 +140,7 @@ public class Logger {
         return timeSource.getAsLong();
     }
 
-    public Logger() {}
+    private Logger() {}
 
     /**
      * A level-aware sink: the shape {@link #attachSink(LevelSink)}
