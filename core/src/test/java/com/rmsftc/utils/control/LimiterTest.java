@@ -1,10 +1,21 @@
 package com.rmsftc.utils.control;
 
+import com.rmsftc.utils.logger.Logger;
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class LimiterTest {
+
+    @AfterEach
+    void tearDown() {
+        Logger.reset();
+    }
 
     @Test
     void rateLimitsTheStepTowardTheTarget() {
@@ -48,5 +59,17 @@ class LimiterTest {
         assertEquals(0.1, limiter.limit(1.0, 0.1));
         config.maxRate.set(10.0);
         assertEquals(1.0, limiter.limit(1.0, 0.1));
+    }
+
+    @Test
+    void nonFiniteInputWarnsOnceUntilItRecovers() {
+        List<String> events = new ArrayList<>();
+        Logger.attachLogger((caption, data, ts) -> events.add(data));
+        Limiter limiter = new LimiterConfig().limiter();
+        limiter.limit(Double.NaN, 0.1);
+        limiter.limit(Double.NaN, 0.1);
+        limiter.limit(0.5, 0.1);
+        limiter.limit(0.5, -1.0);
+        assertEquals(2, events.size());
     }
 }

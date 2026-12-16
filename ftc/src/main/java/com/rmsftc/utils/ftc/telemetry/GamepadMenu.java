@@ -1,6 +1,7 @@
 package com.rmsftc.utils.ftc.telemetry;
 
 import com.qualcomm.robotcore.hardware.Gamepad;
+import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.utils.telemetry.selection.AnswerChoice;
 import com.rmsftc.utils.telemetry.selection.Prompter;
 import com.rmsftc.utils.telemetry.selection.Question;
@@ -51,7 +52,9 @@ public class GamepadMenu {
             prompter.highlight((selection + 1) % size);
         }
         if (confirm && !lastConfirm) {
-            prompter.confirm();
+            AnswerChoice answer = prompter.confirm();
+            Logger.info("com.rmsftc.utils: GamepadMenu",
+                    () -> "confirmed choice: " + (answer == null ? null : answer.name));
         }
 
         lastUp = up;

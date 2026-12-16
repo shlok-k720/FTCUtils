@@ -1,5 +1,7 @@
 package com.rmsftc.utils.config.vars;
 
+import com.rmsftc.utils.logger.Logger;
+
 /**
  * A temporary override of a {@link Var}: {@link #apply()} sets the var to
  * the override value, {@link #revert()} restores the value the var had
@@ -27,12 +29,17 @@ public class Modifier<T> {
     public void apply() {
         this.var.set(value);
         applied = true;
+        Logger.debug("com.rmsftc.utils: Modifier",
+                () -> "applied override " + value + " to var " + var.getName()
+                        + " (was " + original + ")");
     }
 
     /** Restores the value the var had when this modifier was created. */
     public void revert() {
         this.var.set(original);
         applied = false;
+        Logger.debug("com.rmsftc.utils: Modifier",
+                () -> "reverted var " + var.getName() + " to " + original);
     }
 
     /** The value the var had when this modifier was created. */

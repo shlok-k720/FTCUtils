@@ -1,5 +1,6 @@
 package com.rmsftc.utils.filter;
 
+import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.utils.math.Matrix;
 
 /**
@@ -48,6 +49,9 @@ public class KalmanFilter implements Filter {
     private final Matrix initialCovariance;
     private Matrix x;
     private Matrix p;
+    // Edge trigger: warn once when measurements go non-finite (a NaN
+    // measurement poisons the state estimate permanently), not per loop.
+    private boolean warnedNonFinite;
 
     /** A filter with no control input (B is absent). */
     public KalmanFilter(Matrix f, Matrix h, Matrix q, Matrix r,
@@ -117,6 +121,7 @@ public class KalmanFilter implements Filter {
     /** Corrects the estimate with a measurement. */
     @Override
     public void update(double[] measurement) {
+        warnIfNonFinite(measurement);
         if (measurement.length != h.rows()) {
             throw new IllegalArgumentException(
                     "Measurement must have length " + h.rows());
@@ -165,6 +170,21 @@ public class KalmanFilter implements Filter {
     /** A copy of the current state covariance. */
     public Matrix getCovariance() {
         return p.copy();
+    }
+
+    private void warnIfNonFinite(double[] measurement) {
+        for (double value : measurement) {
+            if (!Double.isFinite(value)) {
+                if (!warnedNonFinite) {
+                    warnedNonFinite = true;
+                    Logger.warn("com.rmsftc.utils: KalmanFilter",
+                            "non-finite measurement " + java.util.Arrays.toString(measurement)
+                                    + " (state estimate will be poisoned; reset() to recover)");
+                }
+                return;
+            }
+        }
+        warnedNonFinite = false;
     }
 
     private double[] stateArray() {

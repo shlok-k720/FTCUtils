@@ -1,6 +1,7 @@
 package com.rmsftc.utils.ftc.daemons;
 
 import com.rmsftc.utils.Clock;
+import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.utils.math.units.NumericalValue;
 import com.rmsftc.utils.math.units.basic.TimeUnit;
 
@@ -29,6 +30,7 @@ public class ClockManager {
     public static void setClock(Clock clock) {
         ClockManager.clock = Objects.requireNonNull(clock, "clock");
         reset();
+        Logger.debug("com.rmsftc.utils: ClockManager", "clock source swapped");
     }
 
     /**

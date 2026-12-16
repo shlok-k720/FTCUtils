@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class LoggersTest {
 
@@ -27,5 +28,16 @@ class LoggersTest {
         both.log("hello");
         assertEquals(Arrays.asList("hello"), a.getLines());
         assertEquals(Arrays.asList("hello"), b.getLines());
+    }
+
+    @Test
+    void multipleLoggerDeliversPastABrokenLoggerAndRethrows() {
+        StringLogger after = new StringLogger();
+        MultipleLogger both = new MultipleLogger(
+                message -> { throw new RuntimeException("down"); }, after);
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> both.log("hello"));
+        assertEquals("down", thrown.getMessage());
+        assertEquals(Arrays.asList("hello"), after.getLines());
     }
 }

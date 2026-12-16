@@ -4,6 +4,8 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 
+import com.rmsftc.utils.logger.Logger;
+
 /**
  * A read/write variable: a value that can be read with {@link #get()} and
  * changed with {@link #set(Object)}. It is a {@link VarProvider}, so it can
@@ -93,6 +95,10 @@ public class Var<T> implements VarProvider<T> {
         }
     }
 
+    private String describe() {
+        return getName() == null ? "(unnamed)" : "'" + getName() + "'";
+    }
+
     /** The name, or null when unnamed. */
     public String getName() {
         return section == null ? null : section.name;
@@ -106,9 +112,19 @@ public class Var<T> implements VarProvider<T> {
     @Override
     public void set(T value) {
         if (!mutable) {
+            // Dashboard/tuning writes often swallow this throw; the log
+            // line is how the rejected write stays visible.
+            Logger.warn("com.rmsftc.utils: Var",
+                    "rejected set on immutable var " + describe() + " to " + value);
             throw new IllegalStateException("Cannot modify an immutable Var");
         }
-        validation.validate(value);
+        try {
+            validation.validate(value);
+        } catch (IllegalArgumentException e) {
+            Logger.warn("com.rmsftc.utils: Var",
+                    "rejected set on var " + describe() + " to " + value, e);
+            throw e;
+        }
         if (provider != null) {
             provider.set(value);
         } else {

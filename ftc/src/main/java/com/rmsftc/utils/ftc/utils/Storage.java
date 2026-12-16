@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.rmsftc.utils.logger.Logger;
 
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 
@@ -55,6 +56,12 @@ public class Storage {
         try {
             return type.parse(stored);
         } catch (RuntimeException e) {
+            // Corrupt or stale stored value: the default silently
+            // taking over is exactly the kind of thing that wastes a
+            // match wondering why a setting "reset itself".
+            Logger.warn("com.rmsftc.utils: Storage",
+                    "stored value for key=" + key + " (\"" + stored
+                            + "\") failed to parse; using default " + defaultValue, e);
             return defaultValue;
         }
     }

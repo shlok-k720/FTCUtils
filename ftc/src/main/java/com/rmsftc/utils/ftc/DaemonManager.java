@@ -3,6 +3,7 @@ package com.rmsftc.utils.ftc;
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils;
 import com.rmsftc.utils.ftc.daemons.Daemon;
 import com.rmsftc.utils.ftc.daemons.FTCDaemon;
+import com.rmsftc.utils.logger.Logger;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -59,6 +60,13 @@ public final class DaemonManager {
                 try {
                     method.invoke(null);
                 } catch (IllegalAccessException | InvocationTargetException e) {
+                    // Name the daemon: a bare wrapped stack trace does
+                    // not say which of the registered daemons died.
+                    Throwable cause = e instanceof InvocationTargetException
+                            && e.getCause() != null ? e.getCause() : e;
+                    Logger.error("com.rmsftc.utils: Daemon",
+                            "daemon '" + name + "' (" + method.getDeclaringClass().getName()
+                                    + "." + method.getName() + ") threw", cause);
                     throw new RuntimeException(e);
                 }
             };
@@ -96,13 +104,17 @@ public final class DaemonManager {
                     .filter(m -> m.isAnnotationPresent(FTCDaemon.class))
                     .collect(Collectors.toList());
             for (Method factory : methods) {
+                // Log before throwing: scanner failures are easy to
+                // miss, and a rejected daemon otherwise just never runs.
                 if (!Modifier.isStatic(factory.getModifiers()))
-                    throw new IllegalArgumentException(String.format("Method %s.%s is annotated with @FTCDaemon, but is not static.", aClass.getCanonicalName(), factory.getName()));
+                    throw reject(aClass, factory, "is not static");
                 if (factory.getParameterCount() != 0)
-                    throw new IllegalArgumentException(String.format("Method %s.%s is annotated with @FTCDaemon, but has %d parameters instead of 0.", aClass.getCanonicalName(), factory.getName(), factory.getParameterCount()));
+                    throw reject(aClass, factory,
+                            "has " + factory.getParameterCount() + " parameters instead of 0");
                 Class<?> returnType = factory.getReturnType();
                 if (returnType != Void.TYPE && returnType != Void.class)
-                    throw new IllegalArgumentException(String.format("Method %s.%s is annotated with @FTCDaemon, but returns %s instead of void.", aClass.getCanonicalName(), factory.getName(), returnType.getCanonicalName()));
+                    throw reject(aClass, factory,
+                            "returns " + returnType.getCanonicalName() + " instead of void");
                 factory.setAccessible(true);
                 FTCDaemon annotation = factory.getAnnotation(FTCDaemon.class);
                 String name;
@@ -114,7 +126,19 @@ public final class DaemonManager {
                 RegisteredDaemon registered = new RegisteredDaemon(name, factory);
                 byLoader.computeIfAbsent(classLoader, (unused) -> new ArrayList<>()).add(registered);
                 daemons.add(registered);
+                Logger.info("com.rmsftc.utils: Daemon",
+                        "registered daemon '" + name + "' ("
+                                + aClass.getCanonicalName() + "." + factory.getName() + ")");
             }
+        }
+
+        private static IllegalArgumentException reject(
+                Class<?> aClass, Method factory, String problem) {
+            String message = String.format(
+                    "Method %s.%s is annotated with @FTCDaemon, but %s.",
+                    aClass.getCanonicalName(), factory.getName(), problem);
+            Logger.error("com.rmsftc.utils: Daemon", message);
+            return new IllegalArgumentException(message);
         }
 
         @Override
@@ -129,6 +153,8 @@ public final class DaemonManager {
             if (registeredDaemons != null) {
                 daemons.removeAll(registeredDaemons);
                 byLoader.remove(loader);
+                Logger.debug("com.rmsftc.utils: Daemon",
+                        () -> "unloaded " + registeredDaemons.size() + " daemon(s)");
             }
         }
     }

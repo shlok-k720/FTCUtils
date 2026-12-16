@@ -1,5 +1,6 @@
 package com.rmsftc.utils.control;
 
+import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.utils.math.MathUtils;
 
 /**
@@ -22,6 +23,9 @@ import com.rmsftc.utils.math.MathUtils;
 public class Limiter {
     private final LimiterConfig config;
     private double previousOutput;
+    // Edge trigger for the non-finite warning: limit() runs every loop,
+    // so warn once when the inputs go bad, not once per loop.
+    private boolean warnedNonFinite;
 
     public Limiter(LimiterConfig config) {
         this(config, 0.0);
@@ -38,6 +42,17 @@ public class Limiter {
      * [{@code minOutput}, {@code maxOutput}].
      */
     public double limit(double target, double dt) {
+        if (!Double.isFinite(target) || !Double.isFinite(dt) || dt < 0.0) {
+            if (!warnedNonFinite) {
+                warnedNonFinite = true;
+                Logger.warn("com.rmsftc.utils: Limiter",
+                        "non-finite or negative input: target=" + target
+                                + ", dt=" + dt
+                                + " (output will be NaN until inputs recover)");
+            }
+        } else {
+            warnedNonFinite = false;
+        }
         double rate = config.maxRate.get();
         // An infinite rate means "no rate limit": it allows any change,
         // whatever dt is. Without this, rate * 0.0 is NaN when dt is 0

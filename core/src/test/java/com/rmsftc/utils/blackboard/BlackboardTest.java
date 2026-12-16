@@ -1,5 +1,8 @@
 package com.rmsftc.utils.blackboard;
 
+import com.rmsftc.utils.logger.Logger;
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -13,6 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BlackboardTest {
+
+    @AfterEach
+    void tearDown() {
+        Logger.reset();
+    }
 
     enum Key { POSE, COUNT }
 
@@ -105,5 +113,36 @@ class BlackboardTest {
         board.clearAll();
         assertFalse(board.has("a"));
         assertFalse(board.has("b"));
+    }
+
+    @Test
+    void failingCallbacksAreLoggedAndFirstIsRethrown() {
+        List<String> events = new ArrayList<>();
+        Logger.attachLogger((caption, data, ts) -> events.add(caption + ": " + data));
+        Blackboard board = new Blackboard();
+        board.registerCallback("k", (key, value) -> {
+            throw new RuntimeException("first");
+        });
+        board.registerCallback("k", (key, value) -> {
+            throw new RuntimeException("second");
+        });
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> board.set("k", 1));
+        assertEquals("first", thrown.getMessage());
+        // Both failures logged, even though only the first is rethrown.
+        assertEquals(2, events.size());
+        assertTrue(events.get(0).contains("key=k"));
+        assertTrue(events.get(1).contains("second"));
+    }
+
+    @Test
+    void getOrDefaultTypeMismatchWarns() {
+        List<String> events = new ArrayList<>();
+        Logger.attachLogger((caption, data, ts) -> events.add(data));
+        Blackboard board = new Blackboard();
+        board.set("k", "a string");
+        assertEquals(7, board.getOrDefault("k", Integer.class, 7));
+        assertEquals(1, events.size());
+        assertTrue(events.get(0).contains("not Integer"));
     }
 }

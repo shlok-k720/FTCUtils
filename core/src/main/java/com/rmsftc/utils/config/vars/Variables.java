@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
+import com.rmsftc.utils.logger.Logger;
+
 /**
  * The global registry of variables: every named {@link Var} registers
  * itself here on construction, and {@link Var#at(Object)} registers its
@@ -40,5 +42,7 @@ public class Variables {
         garbageCollector.clearModifiers(modifiers, var);
         garbageCollector.collect(var);
         variables.remove(var);
+        Logger.debug("com.rmsftc.utils: Variables",
+                () -> "finalized var " + var.getName());
     }
 }

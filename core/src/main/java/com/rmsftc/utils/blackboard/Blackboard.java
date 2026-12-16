@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import com.rmsftc.utils.logger.Logger;
+
 /**
  * A shared key-value store with change callbacks: the "blackboard" pattern
  * for passing state between behavior trees, state machines, and commands
@@ -79,6 +81,11 @@ public class Blackboard {
                 try {
                     invokeCallback(callback, key, value);
                 } catch (RuntimeException e) {
+                    // Log every failing callback, not just the first:
+                    // only the first is rethrown, so the rest would
+                    // otherwise vanish.
+                    Logger.error("com.rmsftc.utils: Blackboard",
+                            "callback failed for key=" + key, e);
                     if (firstFailure == null) {
                         firstFailure = e;
                     }
@@ -117,6 +124,15 @@ public class Blackboard {
         Object raw = data.get(key);
         if (raw != null && type.isInstance(raw)) {
             return type.cast(raw);
+        }
+        if (raw != null) {
+            // A value is stored but of the wrong type: it is about to
+            // be overwritten with the default. That is a bug somewhere
+            // (two writers disagreeing on the type), not a missing key.
+            Logger.warn("com.rmsftc.utils: Blackboard",
+                    "key=" + key + " holds " + raw.getClass().getSimpleName()
+                            + ", not " + type.getSimpleName()
+                            + "; replacing with the default");
         }
         if (defaultValue == null) {
             return null;

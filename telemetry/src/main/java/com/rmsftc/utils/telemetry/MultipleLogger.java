@@ -22,8 +22,22 @@ public class MultipleLogger implements Logger {
 
     @Override
     public void log(String message) {
+        // Every logger gets the message even if one throws; the first
+        // failure is rethrown afterwards so it is not silently lost.
+        // (This module has no core dependency, so it cannot report the
+        // failure through com.rmsftc.utils.logger.Logger itself.)
+        RuntimeException firstFailure = null;
         for (Logger logger : loggers) {
-            logger.log(message);
+            try {
+                logger.log(message);
+            } catch (RuntimeException e) {
+                if (firstFailure == null) {
+                    firstFailure = e;
+                }
+            }
+        }
+        if (firstFailure != null) {
+            throw firstFailure;
         }
     }
 
