@@ -318,6 +318,27 @@ public class Logger {
     }
 
     /**
+     * Replaces the disabled set with exactly {@code types} (a
+     * denylist): those types' DEBUG/INFO events are dropped and every
+     * other type's — including ones not yet seen — reach the sinks.
+     * {@code setDisabledTypes()} with no arguments enables everything,
+     * like {@link #enableAllTypes()}. WARN/ERROR still pass either way.
+     * The inverse of {@link #setEnabledTypes(LogType[])}: use this
+     * when most types should log and only a few chatty ones shouldn't.
+     */
+    public static void setDisabledTypes(LogType... types) {
+        Objects.requireNonNull(types, "types");
+        synchronized (typeLock) {
+            enabledTypes.clear();
+            disabledTypes.clear();
+            allTypesEnabled = true;
+            for (LogType type : types) {
+                disabledTypes.add(Objects.requireNonNull(type, "type"));
+            }
+        }
+    }
+
+    /**
      * Enables every type, including ones not yet seen. A later
      * {@link #disableType(LogType)} still opts that one type back out.
      */

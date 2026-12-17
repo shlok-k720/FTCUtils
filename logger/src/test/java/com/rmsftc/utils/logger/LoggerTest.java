@@ -193,6 +193,39 @@ class LoggerTest {
     }
 
     @Test
+    void setDisabledTypesEnablesEverythingElse() {
+        List<String> events = new ArrayList<>();
+        Logger.attachLogger((caption, data, ts) -> events.add(data));
+        Logger.setDisabledTypes(ModuleType.TREES);
+        Logger.info(ModuleType.CMD1, "c", "cmd1 on");
+        Logger.info(ModuleType.TREES, "c", "trees off");
+        Logger.info("c", "utility on");
+        Logger.warn(ModuleType.TREES, "c", "trees warn still on");
+        assertFalse(Logger.isTypeEnabled(ModuleType.TREES));
+        assertTrue(Logger.isTypeEnabled(ModuleType.CMD1));
+        assertTrue(Logger.isTypeEnabled(LogType.UTILITY));
+
+        // Replaces, not adds: TREES comes back, CMD1 goes off.
+        Logger.setDisabledTypes(ModuleType.CMD1);
+        Logger.info(ModuleType.TREES, "c", "trees back on");
+        Logger.info(ModuleType.CMD1, "c", "cmd1 now off");
+
+        // enableType opts one back in; empty denylist enables all.
+        Logger.enableType(ModuleType.CMD1);
+        Logger.info(ModuleType.CMD1, "c", "cmd1 back on");
+        Logger.setDisabledTypes(ModuleType.CMD1, ModuleType.TREES);
+        Logger.setDisabledTypes();
+        Logger.info(ModuleType.TREES, "c", "everything on");
+        assertEquals(Arrays.asList(
+                "cmd1 on", "utility on", "trees warn still on",
+                "trees back on", "cmd1 back on", "everything on"), events);
+
+        Logger.reset();
+        assertTrue(Logger.isTypeEnabled(LogType.UTILITY));
+        assertFalse(Logger.isTypeEnabled(ModuleType.CMD1));
+    }
+
+    @Test
     void typedLazyMessageOnlyBuiltWhenTypeEnabled() {
         boolean[] built = {false};
         Logger.attachLogger((caption, data, ts) -> {});
