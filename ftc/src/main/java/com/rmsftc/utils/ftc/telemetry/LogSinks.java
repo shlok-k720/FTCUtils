@@ -265,4 +265,12 @@ public final class LogSinks {
     public static LogDownloadServer downloadServer(File directory, int port) {
         return new LogDownloadServer(directory, port);
     }
+
+    /**
+     * Like {@link #downloadServer(File, int)} on the default port
+     * ({@link LogDownloadServer#DEFAULT_PORT}, 20373).
+     */
+    public static LogDownloadServer downloadServer(File directory) {
+        return new LogDownloadServer(directory);
+    }
 }

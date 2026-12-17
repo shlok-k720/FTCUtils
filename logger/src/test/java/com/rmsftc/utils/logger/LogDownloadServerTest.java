@@ -10,6 +10,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +41,14 @@ class LogDownloadServerTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         target.handle(in, out);
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void defaultPortIs20373(@TempDir File dir) {
+        assertEquals(20373, LogDownloadServer.DEFAULT_PORT);
+        server = new LogDownloadServer(dir);
+        assertEquals(20373, server.getPort());
+        assertFalse(server.isRunning(), "default off until start()");
     }
 
     @Test
