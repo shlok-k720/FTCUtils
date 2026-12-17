@@ -40,16 +40,13 @@ import java.util.Objects;
  *
  * <pre>
  * LogDownloadServer server = new LogDownloadServer(
- *         new File(FileLogSystem.DEFAULT_DIRECTORY));
- * server.start(); // http://&lt;robot-ip&gt;:20373/
+ *         new File(FileLogSystem.DEFAULT_DIRECTORY), 8080);
+ * server.start(); // http://&lt;robot-ip&gt;:&lt;port&gt;/
  * // ... at OpMode stop:
  * server.stop();
  * </pre>
  */
 public final class LogDownloadServer {
-
-    /** Default port: team 20373. */
-    public static final int DEFAULT_PORT = 20373;
 
     private static final Charset UTF_8 = StandardCharsets.UTF_8;
 
@@ -59,15 +56,6 @@ public final class LogDownloadServer {
     private volatile String accessToken;
     private volatile ServerSocket serverSocket;
     private volatile Thread acceptThread;
-
-    /**
-     * A server for {@code directory} on {@link #DEFAULT_PORT}
-     * (20373), bound to all interfaces. Not started until
-     * {@link #start()}.
-     */
-    public LogDownloadServer(File directory) {
-        this(directory, DEFAULT_PORT, null);
-    }
 
     /**
      * A server for {@code directory} on {@code port} (0 picks a free

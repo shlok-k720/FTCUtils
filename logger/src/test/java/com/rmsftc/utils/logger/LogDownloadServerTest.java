@@ -44,10 +44,9 @@ class LogDownloadServerTest {
     }
 
     @Test
-    void defaultPortIs20373(@TempDir File dir) {
-        assertEquals(20373, LogDownloadServer.DEFAULT_PORT);
-        server = new LogDownloadServer(dir);
-        assertEquals(20373, server.getPort());
+    void usesSpecifiedPort(@TempDir File dir) {
+        server = new LogDownloadServer(dir, 8080);
+        assertEquals(8080, server.getPort());
         assertFalse(server.isRunning(), "default off until start()");
     }
 

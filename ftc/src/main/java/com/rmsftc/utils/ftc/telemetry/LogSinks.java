@@ -256,7 +256,7 @@ public final class LogSinks {
     }
 
     /**
-     * A log-download HTTP server for {@code directory}, <b>not
+     * A log-download HTTP server for {@code directory} on {@code port}, <b>not
      * started</b> — call {@code start()} explicitly. Default off for
      * a reason: check the current FTC game manual and event rules on
      * wireless communication before enabling it at a competition.
@@ -266,11 +266,4 @@ public final class LogSinks {
         return new LogDownloadServer(directory, port);
     }
 
-    /**
-     * Like {@link #downloadServer(File, int)} on the default port
-     * ({@link LogDownloadServer#DEFAULT_PORT}, 20373).
-     */
-    public static LogDownloadServer downloadServer(File directory) {
-        return new LogDownloadServer(directory);
-    }
 }
