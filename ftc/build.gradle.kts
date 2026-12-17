@@ -56,6 +56,9 @@ dependencies {
     implementation(libs.sloth)
 
     implementation(libs.jnanoid)
+
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.bundles.ftc)
 }
 
 publishing {
@@ -70,4 +73,8 @@ publishing {
             }
         }
     }
+}
+
+tasks.withType<Test> {
+    useJUnitPlatform()
 }
