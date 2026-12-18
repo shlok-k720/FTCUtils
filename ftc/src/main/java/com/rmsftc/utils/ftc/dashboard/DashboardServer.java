@@ -1,5 +1,7 @@
 package com.rmsftc.utils.ftc.dashboard;
 
+import com.rmsftc.utils.logger.Logger;
+
 import java.io.BufferedInputStream;
 import java.io.FileInputStream;
 import java.io.ByteArrayOutputStream;
@@ -19,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -527,6 +529,10 @@ public final class DashboardServer {
             }
         } catch (IOException ignored) {
             // Client went away, timed out, or sent garbage; nothing to do.
+        } catch (RuntimeException e) {
+            // An uncaught exception on any thread kills the Robot
+            // Controller app on Android; drop just this connection.
+            Logger.warn("UtilDashboard server", "connection handler failed", e);
         } finally {
             if (wsClient != null) {
                 clients.remove(wsClient);
@@ -676,11 +682,11 @@ public final class DashboardServer {
 
     /** RFC 6455: the key is a base64-encoded 16-byte nonce. */
     private static boolean isValidWebSocketKey(String key) {
-        try {
-            return Base64.getDecoder().decode(key).length == 16;
-        } catch (IllegalArgumentException e) {
-            return false;
+        if (key.length() != 24 || !key.endsWith("==")) return false;
+        for (int i = 0; i < 22; i++) {
+            if (BASE64_ALPHABET.indexOf(key.charAt(i)) < 0) return false;
         }
+        return (BASE64_ALPHABET.indexOf(key.charAt(21)) & 15) == 0;
     }
 
     private Response route(Request request) {
@@ -753,21 +759,25 @@ public final class DashboardServer {
         }
         // Offer the suffix path first ("/data"), then the full path, so
         // either convention works in page code. A page that handled the
-        // request returns a response; null/404 means "not mine".
+        // request returns a response; only null means "not mine".
+        Response response = invokePageApi(page, request, subPath);
+        return response != null ? response
+                : Response.notFound("no such page API");
+    }
+
+    static Response invokePageApi(Page page, Request request, String subPath) {
         Request suffixRequest = new Request(request.method, subPath,
                 request.fullPath, subPath, request.query, request.headers, request.body);
         Response response = page.onApi(suffixRequest);
-        if (response == null || response.status == 404) {
-            Request fullRequest = new Request(request.method, request.fullPath,
-                    request.fullPath, subPath, request.query, request.headers,
-                    request.body);
-            Response fullResponse = page.onApi(fullRequest);
-            if (fullResponse != null) {
-                return fullResponse;
-            }
+        // A 404 is retried only for side-effect-free GET/HEAD, so pages
+        // routing on the full path keep working without a POST running twice.
+        boolean retry = response == null || (response.status == 404
+                && ("GET".equals(request.method) || "HEAD".equals(request.method)));
+        if (retry && !subPath.equals(request.fullPath)) {
+            Response full = page.onApi(suffixRequest.withPath(request.fullPath));
+            return full != null ? full : response;
         }
-        return response != null ? response
-                : Response.notFound("no such page API");
+        return response;
     }
 
     private Page findPage(String id) {
@@ -928,7 +938,7 @@ public final class DashboardServer {
                     throw new BadRequest(400, "bad chunk size");
                 }
             }
-            int size = Integer.parseInt(sizeText, 16);
+            long size = Long.parseLong(sizeText, 16);
             if (size == 0) {
                 // Trailer headers end with a blank line.
                 for (int trailers = 0; ; trailers++) {
@@ -945,7 +955,7 @@ public final class DashboardServer {
             if (body.size() + size > MAX_BODY_BYTES) {
                 throw new BadRequest(413, "request body too large");
             }
-            body.write(readFully(in, size));
+            body.write(readFully(in, (int) size));
             // Exactly one CRLF (or bare LF) must follow the chunk data;
             // anything else means the stream is desynchronized.
             int first = in.read();
@@ -1184,12 +1194,32 @@ public final class DashboardServer {
         return false;
     }
 
+    private static final String BASE64_ALPHABET =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    // java.util.Base64 is unavailable on Android API 24 and 25.
+    private static String encodeBase64(byte[] bytes) {
+        StringBuilder out = new StringBuilder((bytes.length + 2) / 3 * 4);
+        for (int i = 0; i < bytes.length; i += 3) {
+            int a = bytes[i] & 0xFF;
+            boolean second = i + 1 < bytes.length;
+            boolean third = i + 2 < bytes.length;
+            int b = second ? bytes[i + 1] & 0xFF : 0;
+            int c = third ? bytes[i + 2] & 0xFF : 0;
+            out.append(BASE64_ALPHABET.charAt(a >>> 2))
+                    .append(BASE64_ALPHABET.charAt(((a & 3) << 4) | (b >>> 4)))
+                    .append(second ? BASE64_ALPHABET.charAt(((b & 15) << 2) | (c >>> 6)) : '=')
+                    .append(third ? BASE64_ALPHABET.charAt(c & 63) : '=');
+        }
+        return out.toString();
+    }
+
     static String webSocketAccept(String key) {
         try {
             MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
             byte[] digest = sha1.digest(
                     (key + WS_GUID).getBytes(StandardCharsets.UTF_8));
-            return Base64.getEncoder().encodeToString(digest);
+            return encodeBase64(digest);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-1 unavailable", e);
         }
@@ -1201,6 +1231,7 @@ public final class DashboardServer {
         private final ServerSocket listener;
         private final Object writeLock = new Object();
         private final Object queueLock = new Object();
+        private final CountDownLatch writerFinished = new CountDownLatch(1);
         // Bounded outbound queue drained by a writer thread, so a slow or
         // dead browser can never block broadcast() (and with it the ticker
         // or robot code) or starve the other clients. When the queue is
@@ -1274,6 +1305,7 @@ public final class DashboardServer {
                 Thread.currentThread().interrupt();
             } finally {
                 closeQuietly();
+                writerFinished.countDown();
             }
         }
 
@@ -1495,15 +1527,16 @@ public final class DashboardServer {
             } catch (IOException ignored) {
                 // Client disconnected.
             } finally {
-                // Let a queued close frame flush before the socket dies.
-                long deadline = System.currentTimeMillis() + 250;
-                while (!queue.isEmpty()
-                        && System.currentTimeMillis() < deadline) {
+                boolean closing;
+                synchronized (queueLock) {
+                    closing = closeQueued;
+                }
+                // Dequeuing a close frame does not mean it reached the socket.
+                if (closing) {
                     try {
-                        Thread.sleep(5);
+                        writerFinished.await(250, TimeUnit.MILLISECONDS);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
-                        break;
                     }
                 }
                 closeQuietly();

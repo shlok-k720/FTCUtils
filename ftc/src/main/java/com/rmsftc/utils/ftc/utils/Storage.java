@@ -14,9 +14,12 @@ import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
  * for the common types, custom implementations for anything else).
  */
 public class Storage {
-    public static Storage instance = c();
-    public static Storage c() {
-        return new Storage();
+    /** Shared persistent store, refreshed when the FTC event loop is created. */
+    public static Storage instance = new Storage();
+
+    /** Returns the shared persistent store. */
+    public static Storage getInstance() {
+        return instance;
     }
     private SharedPreferences sharedPreferences;
 

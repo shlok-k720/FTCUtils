@@ -234,6 +234,76 @@ class DashboardProtocolTest {
     }
 
     @Test
+    void page404DoesNotReplayPost() throws Exception {
+        UtilDashboard dashboard = new UtilDashboard().port(0).broadcastIntervalMs(0);
+        AtomicInteger calls = new AtomicInteger();
+        dashboard.addPage(new Page() {
+            @Override public String id() { return "custom"; }
+            @Override public String title() { return "Custom"; }
+            @Override public Response onApi(Request request) {
+                calls.incrementAndGet();
+                return Response.notFound("requested record not found");
+            }
+        });
+        dashboard.start();
+        try {
+            String response = http(dashboard.getPort(),
+                    "POST /api/page/custom/action HTTP/1.1\r\nHost: x\r\n"
+                            + "Content-Length: 0\r\n\r\n");
+            assertEquals(404, statusOf(response));
+            assertEquals(1, calls.get());
+            assertTrue(response.contains("requested record not found"), response);
+        } finally {
+            dashboard.stop();
+        }
+    }
+
+    @Test
+    void getPageRoutingOnFullPathStillWorksAfter404() throws Exception {
+        UtilDashboard dashboard = new UtilDashboard().port(0).broadcastIntervalMs(0);
+        dashboard.addPage(new Page() {
+            @Override public String id() { return "legacy"; }
+            @Override public String title() { return "Legacy"; }
+            @Override public Response onApi(Request request) {
+                return "/api/page/legacy/data".equals(request.path())
+                        ? Response.json("{\"ok\":true}") : Response.notFound();
+            }
+        });
+        dashboard.start();
+        try {
+            String response = get(dashboard.getPort(), "/api/page/legacy/data");
+            assertEquals(200, statusOf(response));
+            assertTrue(response.contains("\"ok\":true"), response);
+        } finally {
+            dashboard.stop();
+        }
+    }
+
+    @Test
+    void startTakesOverStaleDashboardAndBindFailureDoesNotThrow() throws Exception {
+        int port;
+        try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {
+            port = probe.getLocalPort();
+        }
+        UtilDashboard stale = UtilDashboard.create().port(port).broadcastIntervalMs(0).start();
+        UtilDashboard fresh = UtilDashboard.create().port(port).broadcastIntervalMs(0);
+        try {
+            assertTrue(stale.isRunning());
+            fresh.start();
+            assertTrue(fresh.isRunning());
+            assertFalse(stale.isRunning());
+        } finally {
+            fresh.stop();
+            stale.stop();
+        }
+        try (java.net.ServerSocket other = new java.net.ServerSocket(port)) {
+            UtilDashboard blocked = new UtilDashboard().port(port).broadcastIntervalMs(0);
+            blocked.start();
+            assertFalse(blocked.isRunning());
+        }
+    }
+
+    @Test
     void fileDownloadStreamsFullContent(@TempDir File dir) throws Exception {
         File file = new File(dir, "match.log");
         StringBuilder content = new StringBuilder();
@@ -327,6 +397,11 @@ class DashboardProtocolTest {
         assertEquals(400, statusOf(http(port,
                 "POST /api/echo HTTP/1.1\r\nHost: x\r\n"
                         + "Transfer-Encoding: chunked\r\n\r\n5\r\nhelloXX0\r\n\r\n")));
+        // 8 hex digits above Integer.MAX_VALUE must be rejected, not
+        // thrown out of the connection thread (fatal on Android).
+        assertEquals(413, statusOf(http(port,
+                "POST /api/echo HTTP/1.1\r\nHost: x\r\n"
+                        + "Transfer-Encoding: chunked\r\n\r\nFFFFFFFF\r\nhello\r\n")));
 
         Socket socket = connect(port);
         OutputStream out = socket.getOutputStream();

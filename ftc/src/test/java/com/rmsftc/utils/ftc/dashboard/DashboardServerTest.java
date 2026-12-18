@@ -121,8 +121,21 @@ class DashboardServerTest {
         out.flush();
     }
 
-    /** Reads one server frame; returns {opcode, payload-as-string}. */
-    private static String[] readFrame(Socket socket) throws Exception {
+    private static final class Frame {
+        final int opcode;
+        final byte[] payload;
+
+        Frame(int opcode, byte[] payload) {
+            this.opcode = opcode;
+            this.payload = payload;
+        }
+
+        String text() {
+            return new String(payload, StandardCharsets.UTF_8);
+        }
+    }
+
+    private static Frame readFrame(Socket socket) throws Exception {
         InputStream in = socket.getInputStream();
         int first = in.read();
         int second = in.read();
@@ -141,8 +154,7 @@ class DashboardServerTest {
             assertTrue(read > 0, "truncated frame");
             offset += read;
         }
-        return new String[]{String.valueOf(first & 0x0F),
-                new String(payload, StandardCharsets.UTF_8)};
+        return new Frame(first & 0x0F, payload);
     }
 
     @Test
@@ -165,9 +177,9 @@ class DashboardServerTest {
     private void pingGetsPongAndFragmentedTextIsDeliveredOnceBody() throws Exception {
         Socket socket = connectWs();
         sendFrame(socket, true, 0x9, "hi".getBytes(StandardCharsets.UTF_8), true);
-        String[] pong = readFrame(socket);
-        assertEquals("10", pong[0]); // 0xA
-        assertEquals("hi", pong[1]);
+        Frame pong = readFrame(socket);
+        assertEquals(0xA, pong.opcode);
+        assertEquals("hi", pong.text());
 
         sendFrame(socket, false, 0x1, "hel".getBytes(StandardCharsets.UTF_8), true);
         sendFrame(socket, true, 0x0, "lo".getBytes(StandardCharsets.UTF_8), true);
@@ -199,9 +211,10 @@ class DashboardServerTest {
     private void unmaskedClientFrameIsAProtocolErrorBody() throws Exception {
         Socket socket = connectWs();
         sendFrame(socket, true, 0x1, "x".getBytes(StandardCharsets.UTF_8), false);
-        String[] close = readFrame(socket);
-        assertEquals("8", close[0]);
-        assertEquals(1002, (close[1].charAt(0) << 8) | close[1].charAt(1));
+        Frame close = readFrame(socket);
+        assertEquals(0x8, close.opcode);
+        assertEquals(2, close.payload.length);
+        assertEquals(1002, ((close.payload[0] & 0xFF) << 8) | (close.payload[1] & 0xFF));
         socket.close();
     }
 
@@ -239,8 +252,8 @@ class DashboardServerTest {
         boolean sawMarker = false;
         long deadline = System.currentTimeMillis() + 5000;
         while (!sawMarker && System.currentTimeMillis() < deadline) {
-            String[] frame = readFrame(fast);
-            sawMarker = "marker".equals(frame[1]);
+            Frame frame = readFrame(fast);
+            sawMarker = frame.opcode == 0x1 && "marker".equals(frame.text());
         }
         assertTrue(sawMarker, "fast client never received the marker");
         slow.close();

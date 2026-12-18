@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import com.rmsftc.utils.logger.Logger;
@@ -33,7 +34,8 @@ import java.util.function.Supplier;
  * <p>Array fields (of a supported scalar type) edit as a JSON array
  * ({@code [1, 2, 3]}); nested-object fields (a PID-coefficients holder,
  * FTC Dashboard style) flatten recursively into their own group named
- * after the field, up to two levels deep.
+ * after the field, up to two levels deep. Reads and writes resolve the
+ * current holder; a null holder is reported as unavailable.
  *
  * <p>Registering the same group + name again replaces the old entry, so
  * re-scanning a class is safe. All methods are thread-safe; user
@@ -171,7 +173,7 @@ public class ConfigRegistry {
     }
 
     private final Object lock = new Object();
-    // Key: group + '\0' + name. Guarded by lock.
+    // Key: length-prefixed group followed by name. Guarded by lock.
     private final Map<String, Entry> entries = new LinkedHashMap<>();
 
     // ------------------------------------------------------------------
@@ -407,7 +409,7 @@ public class ConfigRegistry {
         }
         field.setAccessible(true);
         String name = annotation.value().isEmpty() ? field.getName() : annotation.value();
-        if (!registerFieldAs(field, owner, annotation.group(), name,
+        if (!registerFieldAs(field, () -> owner, annotation.group(), name,
                 annotation.min(), annotation.max(), 0)) {
             Logger.warn("UtilDashboard config",
                     "skipping @DashboardConfig field " + field
@@ -425,7 +427,7 @@ public class ConfigRegistry {
      *
      * @return false when the type is not editable at all
      */
-    private boolean registerFieldAs(Field field, Object owner, String group,
+    private boolean registerFieldAs(Field field, Supplier<Object> owner, String group,
                                     String name, double min, double max,
                                     int depth) {
         Class<?> type = field.getType();
@@ -433,13 +435,13 @@ public class ConfigRegistry {
             if (depth >= 2 || type.isPrimitive() || type.isArray()) {
                 return false;
             }
-            Object holder;
-            try {
-                holder = field.get(owner);
-            } catch (IllegalAccessException | RuntimeException e) {
-                return false;
-            }
-            if (holder == null) return false;
+            Supplier<Object> holder = () -> {
+                Object value = readField(field, owner.get());
+                if (value == null) {
+                    throw new IllegalStateException("config holder is null: " + field.getName());
+                }
+                return value;
+            };
             String nestedGroup = "Config".equals(group) ? name : group + " / " + name;
             boolean any = false;
             Set<String> seen = new HashSet<>();
@@ -470,22 +472,24 @@ public class ConfigRegistry {
             return any;
         }
         register(group, name,
-                () -> {
-                    try {
-                        return field.get(owner);
-                    } catch (IllegalAccessException e) {
-                        throw new IllegalStateException("cannot read config field " + field, e);
-                    }
-                },
+                () -> readField(field, owner.get()),
                 value -> {
                     try {
-                        field.set(owner, value);
+                        field.set(owner.get(), value);
                     } catch (IllegalAccessException e) {
                         throw new IllegalStateException("cannot write config field " + field, e);
                     }
                 },
                 type, min, max);
         return true;
+    }
+
+    private static Object readField(Field field, Object owner) {
+        try {
+            return field.get(owner);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("cannot read config field " + field, e);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -560,7 +564,7 @@ public class ConfigRegistry {
     }
 
     private static String key(String group, String name) {
-        return group + '\0' + name;
+        return group.length() + ":" + group + name;
     }
 
     // ------------------------------------------------------------------
@@ -682,6 +686,9 @@ public class ConfigRegistry {
             entry.setFromString(value);
         } catch (IllegalArgumentException e) {
             return Response.json(400, errorJson(e.getMessage()));
+        } catch (RuntimeException e) {
+            Logger.warn("UtilDashboard config", "cannot set " + entry.name() + ": " + e);
+            return Response.json(500, errorJson("could not write config value \"" + entry.name() + "\""));
         }
         String stored;
         try {
@@ -985,7 +992,7 @@ public class ConfigRegistry {
     }
 
     private static boolean parseBoolean(String text) {
-        switch (text.toLowerCase()) {
+        switch (text.toLowerCase(Locale.ROOT)) {
             case "true": case "1": case "yes": case "on":
                 return true;
             case "false": case "0": case "no": case "off":
@@ -1053,7 +1060,7 @@ public class ConfigRegistry {
         if (type == String.class) return "string";
         if (type.isEnum()) return "enum";
         if (type.isArray()) return typeName(type.getComponentType()) + "[]";
-        return boxed(type).getSimpleName().toLowerCase();
+        return boxed(type).getSimpleName().toLowerCase(Locale.ROOT);
     }
 
     /** JSON encoding of a current value: numbers/booleans raw, everything else quoted. */

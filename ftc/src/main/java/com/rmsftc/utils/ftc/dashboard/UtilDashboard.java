@@ -7,6 +7,7 @@ import com.rmsftc.utils.ftc.dashboard.pages.HomePage;
 import com.rmsftc.utils.ftc.dashboard.pages.LogcatPage;
 import com.rmsftc.utils.ftc.dashboard.pages.OpModePage;
 import com.rmsftc.utils.ftc.dashboard.pages.TelemetryPage;
+import com.rmsftc.utils.logger.Logger;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * A web dashboard for the robot: OpMode control, live telemetry, logcat,
@@ -47,7 +49,7 @@ import java.util.Map;
  *
  * <p>While running, a daemon ticker broadcasts telemetry, graph, and
  * OpMode state to connected browsers every
- * {@link #broadcastIntervalMs(long)} (500 ms default; {@code 0} disables)
+ * {@link #broadcastIntervalMs(long)} (250 ms default; {@code 0} disables)
  * so the live pages update without polling. Robot code can also push
  * explicitly with {@link #broadcast(String, String)} and
  * {@link #navigate(String)}.
@@ -60,8 +62,9 @@ import java.util.Map;
  * always-on service — nothing is served until {@link #start()}, and
  * {@link #stop()} ends it. If you start it inside an OpMode and stop it
  * when that OpMode ends, the dashboard (including the OpModes page) is
- * only reachable while that OpMode runs, and a fresh {@link #create()}
- * starts with empty config/telemetry/graph registries. To init/start
+ * only reachable while that OpMode runs. A fresh {@link #create()}
+ * starts with empty page, config, and graph registries; dashboard
+ * telemetry is shared and is not automatically cleared. To init/start
  * OpModes from the browser, start the dashboard once, outside any single
  * OpMode, and leave it running.
  *
@@ -90,6 +93,8 @@ public final class UtilDashboard implements DashboardContext {
     public static final String DEFAULT_LOG_DIRECTORY = "/sdcard/FIRST/logs";
 
     private static volatile UtilDashboard instance;
+    // The dashboard currently serving, which may differ from instance after create().
+    private static volatile UtilDashboard serving;
 
     private final Object lock = new Object();
     private final LinkedHashMap<String, Page> pagesById =
@@ -112,6 +117,7 @@ public final class UtilDashboard implements DashboardContext {
     private volatile long broadcastIntervalMs = 250;
     private boolean autoGraphTelemetry = true;
     private java.util.function.Supplier<Double> batteryVoltageSupplier;
+    private final AtomicBoolean tickerFailureLogged = new AtomicBoolean();
 
     private volatile DashboardServer server;
     private volatile Thread ticker;
@@ -129,9 +135,10 @@ public final class UtilDashboard implements DashboardContext {
     /**
      * Creates a <em>new</em> dashboard (empty pages/config/graphs) and
      * makes it the {@link #getInstance()} singleton, replacing any
-     * previous one. It does not stop a previously started dashboard —
-     * if that one is still serving on the same port, {@link #start()}
-     * will fail to bind. Call this once; use {@link #getInstance()} to
+     * previous one. A previously started dashboard still serving on the
+     * same port (e.g. left behind by an OpMode that crashed before
+     * {@link #stop()}) is stopped by this one's {@link #start()}.
+     * Call this once; use {@link #getInstance()} to
      * reach the same dashboard from other classes.
      */
     public static UtilDashboard create() {
@@ -161,11 +168,6 @@ public final class UtilDashboard implements DashboardContext {
             }
         }
         return current;
-    }
-
-    /** Alias for {@link #getInstance()}. */
-    public static UtilDashboard instance() {
-        return getInstance();
     }
 
     // ------------------------------------------------------------------
@@ -251,9 +253,10 @@ public final class UtilDashboard implements DashboardContext {
     }
 
     /**
-     * Whether numeric telemetry values are fed into the graph registry
-     * on every ticker pass (default true). Turn off if robot code
-     * graphs the same captions itself and duplicates would result.
+     * Whether the ticker graphs the latest published numeric telemetry
+     * packet (default true). Each packet is sampled at most once using
+     * its publish time. For every loop sample, use {@link #graphs()}
+     * directly and turn this off for the same captions.
      */
     public UtilDashboard autoGraphTelemetry(boolean enabled) {
         synchronized (lock) {
@@ -273,6 +276,7 @@ public final class UtilDashboard implements DashboardContext {
             java.util.function.Supplier<Double> supplier) {
         synchronized (lock) {
             this.batteryVoltageSupplier = supplier;
+            smoothedBatteryVoltage = Double.NaN;
         }
         return this;
     }
@@ -290,13 +294,15 @@ public final class UtilDashboard implements DashboardContext {
         }
         try {
             Double value = supplier.get();
-            if (value == null || !Double.isFinite(value) || value <= 0) {
+            synchronized (lock) {
+                if (supplier == batteryVoltageSupplier
+                        && value != null && Double.isFinite(value) && value > 0) {
+                    double previous = smoothedBatteryVoltage;
+                    smoothedBatteryVoltage = Double.isNaN(previous)
+                            ? value : previous + 0.2 * (value - previous);
+                }
                 return smoothedBatteryVoltage;
             }
-            double previous = smoothedBatteryVoltage;
-            smoothedBatteryVoltage = Double.isNaN(previous)
-                    ? value : previous + 0.2 * (value - previous);
-            return smoothedBatteryVoltage;
         } catch (RuntimeException e) {
             return smoothedBatteryVoltage;
         }
@@ -516,11 +522,25 @@ public final class UtilDashboard implements DashboardContext {
 
     /**
      * Starts serving. Adds the default pages first if none were added.
-     * No-op if already running. Bind failures are wrapped in
-     * {@link IllegalStateException} so callers need no try/catch in
-     * OpMode code; use {@link #isRunning()} to confirm.
+     * No-op if already running. Another UtilDashboard still serving on
+     * the same port is stopped first. Bind failures (port held by
+     * another app) are logged rather than thrown, so callers need no
+     * try/catch in OpMode code; use {@link #isRunning()} to confirm.
      */
     public UtilDashboard start() {
+        int wantedPort;
+        synchronized (lock) {
+            if (server != null && server.isRunning()) {
+                return this;
+            }
+            wantedPort = port;
+        }
+        // Outside this.lock: stop() takes the other dashboard's lock.
+        UtilDashboard previous = serving;
+        if (previous != null && previous != this && wantedPort != 0
+                && previous.isRunning() && previous.getPort() == wantedPort) {
+            previous.stop();
+        }
         synchronized (lock) {
             if (server != null && server.isRunning()) {
                 return this;
@@ -537,11 +557,15 @@ public final class UtilDashboard implements DashboardContext {
             try {
                 newServer.start();
             } catch (IOException e) {
-                throw new IllegalStateException(
-                        "UtilDashboard could not bind port " + port + ": " + e.getMessage(), e);
+                Logger.warn("UtilDashboard",
+                        "could not bind port " + port + ": " + e.getMessage());
+                return this;
             }
             server = newServer;
+            lastBroadcast.clear();
+            tickerFailureLogged.set(false);
             instance = this;
+            serving = this;
             startTickerLocked();
             return this;
         }
@@ -564,6 +588,9 @@ public final class UtilDashboard implements DashboardContext {
             }
             if (current != null) {
                 current.stop();
+            }
+            if (serving == this) {
+                serving = null;
             }
         }
         return this;
@@ -659,7 +686,16 @@ public final class UtilDashboard implements DashboardContext {
                             || generation.clientCount() == 0) {
                         continue;
                     }
-                    broadcastLiveState();
+                    try {
+                        broadcastLiveState(generation);
+                    } catch (RuntimeException e) {
+                        // User-supplied suppliers/OpModeControl must not
+                        // kill this thread (fatal to the app on Android).
+                        if (tickerFailureLogged.compareAndSet(false, true)) {
+                            Logger.warn("UtilDashboard ticker",
+                                    "broadcast failed; subsequent failures are suppressed", e);
+                        }
+                    }
                 }
             }
         }, "utildashboard-ticker");
@@ -674,55 +710,60 @@ public final class UtilDashboard implements DashboardContext {
     private final java.util.Map<String, String> lastBroadcast =
             new java.util.HashMap<String, String>();
 
-    private void broadcastLiveState() {
-        boolean autoGraph;
+    private long lastGraphedSeq;
+
+    void sampleTelemetryGraph() {
         synchronized (lock) {
-            autoGraph = autoGraphTelemetry;
-        }
-        if (autoGraph) {
-            long now = System.currentTimeMillis();
-            for (Map.Entry<String, Double> entry
-                    : telemetry.numericValues().entrySet()) {
-                graphs.add(entry.getKey(), entry.getValue(), now);
+            if (!autoGraphTelemetry) return;
+            DashboardTelemetry.NumericPacket packet = telemetry.numericPacketAfter(lastGraphedSeq);
+            if (packet == null) return;
+            lastGraphedSeq = packet.seq;
+            for (Map.Entry<String, Double> entry : packet.values.entrySet()) {
+                graphs.add(entry.getKey(), entry.getValue(), packet.timeMs);
             }
         }
-        broadcastIfChanged("telemetry", safeJson(new JsonSource() {
+    }
+
+    private void broadcastLiveState(DashboardServer generation) {
+        synchronized (lock) {
+            if (server != generation) return;
+            sampleTelemetryGraph();
+        }
+        broadcastIfChanged(generation, "telemetry", safeJson(new JsonSource() {
             @Override
             public String get() {
                 return telemetry.toJson();
             }
         }));
-        broadcastIfChanged("graph", safeJson(new JsonSource() {
+        broadcastIfChanged(generation, "graph", safeJson(new JsonSource() {
             @Override
             public String get() {
                 return graphs.toJson();
             }
         }));
-        broadcastIfChanged("opmode", safeJson(new JsonSource() {
+        broadcastIfChanged(generation, "opmode", safeJson(new JsonSource() {
             @Override
             public String get() {
                 return opModes.toJson();
             }
         }));
         double voltage = batteryVoltage();
-        if (!Double.isNaN(voltage)) {
-            broadcastIfChanged("status",
-                    "{\"batteryVoltage\":" + ConfigRegistry.numberJson(
-                            Math.round(voltage * 100.0) / 100.0) + "}");
-        }
+        broadcastIfChanged(generation, "status", "{\"batteryVoltage\":"
+                + (Double.isNaN(voltage) ? "null" : ConfigRegistry.numberJson(
+                        Math.round(voltage * 100.0) / 100.0)) + "}");
     }
 
-    private void broadcastIfChanged(String type, String jsonPayload) {
+    private void broadcastIfChanged(DashboardServer generation, String type, String jsonPayload) {
         if (jsonPayload == null) {
             return;
         }
         synchronized (lock) {
-            if (jsonPayload.equals(lastBroadcast.get(type))) {
+            if (server != generation || jsonPayload.equals(lastBroadcast.get(type))) {
                 return;
             }
             lastBroadcast.put(type, jsonPayload);
         }
-        broadcast(type, jsonPayload);
+        generation.broadcast("{\"type\":" + Json.quote(type) + ",\"payload\":" + jsonPayload + "}");
     }
 
     private interface JsonSource {
@@ -835,18 +876,7 @@ public final class UtilDashboard implements DashboardContext {
             Page page = pageControl.page(pageId);
             if (page != null) {
                 String subPath = slash < 0 ? "/" : rest.substring(slash);
-                Response response = page.onApi(new Request(request.method, subPath,
-                        request.fullPath, subPath, request.query, request.headers,
-                        request.body));
-                if (response == null || response.status == 404) {
-                    Response full = page.onApi(new Request(request.method,
-                            request.fullPath, request.fullPath, subPath,
-                            request.query, request.headers, request.body));
-                    if (full != null) {
-                        return full;
-                    }
-                }
-                return response;
+                return DashboardServer.invokePageApi(page, request, subPath);
             }
         }
         return null;

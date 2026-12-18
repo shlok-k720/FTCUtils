@@ -1,9 +1,10 @@
 package com.rmsftc.utils.ftc.dashboard;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -289,8 +290,14 @@ public final class Response {
         if (fileBody == null) {
             return bodyBytes;
         }
-        try {
-            return Files.readAllBytes(fileBody.toPath());
+        try (FileInputStream in = new FileInputStream(fileBody)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
         } catch (IOException e) {
             return new byte[0];
         }

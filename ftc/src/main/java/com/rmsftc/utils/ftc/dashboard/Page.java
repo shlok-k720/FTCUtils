@@ -83,12 +83,12 @@ public abstract class Page {
      * {@code "/data"}); it means the same thing on every call. Return
      * {@code null} to decline.
      *
-     * <p>Careful: declining (returning {@code null} or a 404) makes the
+     * <p>Declining (returning {@code null}, or a 404 for GET/HEAD) makes the
      * server offer the request a second time with
      * {@code request.path} set to the full path (see {@link Request}),
      * so a handler with side effects (e.g. a POST that moves a motor)
-     * must not act and then decline, or it will run twice. Answer
-     * handled requests with a non-404 response, even on error.
+     * must not act and then decline, or it will run twice. Any other
+     * non-null response (including a 404 to a POST) is final.
      */
     public Response onApi(Request request) {
         return null;

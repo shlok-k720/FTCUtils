@@ -81,12 +81,57 @@ class ComparisonFixesTest {
         DashboardTelemetry capture = new DashboardTelemetry();
         Telemetry telemetry = capture.asTelemetry();
         AtomicInteger runs = new AtomicInteger();
-        Object token = telemetry.addAction(runs::incrementAndGet);
+        Object token = telemetry.addAction(
+                () -> telemetry.addData("fromAction", runs.incrementAndGet()));
         telemetry.update();
         assertEquals(1, runs.get());
+        assertEquals("1", capture.lines().get("fromAction"));
         assertTrue(telemetry.removeAction(token));
         telemetry.update();
         assertEquals(1, runs.get());
+        assertFalse(capture.lines().containsKey("fromAction"));
+    }
+
+    @Test
+    void renamedTelemetryKeepsTextAndNumericViewsConsistent() {
+        DashboardTelemetry capture = new DashboardTelemetry();
+        Telemetry telemetry = capture.asTelemetry();
+        Telemetry.Item item = telemetry.addData("source", "text");
+        telemetry.addData("target", 10);
+        item.setCaption("target");
+        telemetry.update();
+        assertEquals(Collections.singletonMap("target", "text"), capture.lines());
+        assertTrue(capture.numericValues().isEmpty());
+    }
+
+    @Test
+    void graphSamplesOnlyFreshPublishedTelemetry() {
+        UtilDashboard dashboard = new UtilDashboard();
+        DashboardTelemetry capture = dashboard.telemetry();
+        capture.clearAll();
+        try {
+            capture.addData("rpm", 5);
+            dashboard.sampleTelemetryGraph();
+            assertTrue(dashboard.graphs().points("rpm").isEmpty());
+
+            capture.update();
+            long publishTime = capture.updateTimeMs();
+            dashboard.sampleTelemetryGraph();
+            dashboard.sampleTelemetryGraph();
+            assertEquals(1, dashboard.graphs().points("rpm").size());
+            assertArrayEquals(new double[]{publishTime, 5},
+                    dashboard.graphs().points("rpm").get(0));
+
+            dashboard.graphs().clear();
+            dashboard.sampleTelemetryGraph();
+            assertTrue(dashboard.graphs().points("rpm").isEmpty());
+            capture.addData("rpm", 6).update();
+            dashboard.sampleTelemetryGraph();
+            assertArrayEquals(new double[]{capture.updateTimeMs(), 6},
+                    dashboard.graphs().points("rpm").get(0));
+        } finally {
+            capture.clearAll();
+        }
     }
 
     public static class Pid {
@@ -125,6 +170,30 @@ class ComparisonFixesTest {
         assertTrue(kP != null, registry.toJson());
         kP.setFromString("0.25");
         assertEquals(0.25, Tuning.pid.kP, 1e-9);
+    }
+
+    @Test
+    void nestedConfigUsesCurrentHolderAndRecoversAfterNull() {
+        Pid previous = Tuning.pid;
+        try {
+            Tuning.pid = null;
+            ConfigRegistry registry = new ConfigRegistry().scan(Tuning.class);
+            ConfigRegistry.Entry kP = registry.find("pid", "kP");
+            assertTrue(kP.toJson().contains("\"error\":\"config holder is null: pid\""));
+            Request write = new Request("POST", "/set", null, null,
+                    "{\"group\":\"pid\",\"name\":\"kP\",\"value\":\"0.3\"}");
+            assertEquals(500, registry.handleApi(write).status());
+
+            Tuning.pid = new Pid();
+            Pid oldHolder = Tuning.pid;
+            assertEquals(0.1, (double) kP.get());
+            Tuning.pid = new Pid();
+            assertEquals(200, registry.handleApi(write).status());
+            assertEquals(0.3, Tuning.pid.kP);
+            assertEquals(0.1, oldHolder.kP);
+        } finally {
+            Tuning.pid = previous;
+        }
     }
 
     @Test
@@ -170,6 +239,10 @@ class ComparisonFixesTest {
         assertEquals(12.2, smoothed, 1e-9);
         assertTrue(dashboard.homeJson().contains("\"batteryVoltage\":12."),
                 dashboard.homeJson());
+        dashboard.batteryVoltage(() -> 10.0);
+        assertEquals(10.0, dashboard.batteryVoltage());
+        dashboard.batteryVoltage(null);
+        assertTrue(dashboard.homeJson().contains("\"batteryVoltage\":null"));
     }
 
     @Test

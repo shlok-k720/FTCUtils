@@ -97,11 +97,12 @@ public class DashboardTelemetry {
     /** Records {@code caption: value}. Re-adding a caption replaces its value in place. */
     public DashboardTelemetry addData(String caption, Object value) {
         if (caption == null) return this;
+        String text = value == null ? "" : value.toString();
+        double numeric = value instanceof Number ? ((Number) value).doubleValue() : Double.NaN;
         synchronized (lock) {
-            pendingData.put(caption, value == null ? "" : value.toString());
-            if (value instanceof Number
-                    && Double.isFinite(((Number) value).doubleValue())) {
-                pendingNumeric.put(caption, ((Number) value).doubleValue());
+            pendingData.put(caption, text);
+            if (Double.isFinite(numeric)) {
+                pendingNumeric.put(caption, numeric);
             } else {
                 pendingNumeric.remove(caption);
             }
@@ -210,6 +211,21 @@ public class DashboardTelemetry {
     public boolean update() {
         List<Runnable> toRun;
         synchronized (lock) {
+            toRun = new ArrayList<>(actions.values());
+        }
+        for (Runnable action : toRun) {
+            try {
+                action.run();
+            } catch (RuntimeException ignored) {
+                // A telemetry action must not kill the OpMode loop.
+            }
+        }
+        publish();
+        return true;
+    }
+
+    private void publish() {
+        synchronized (lock) {
             snapshotData = new LinkedHashMap<>(pendingData);
             snapshotNumeric = new LinkedHashMap<>(pendingNumeric);
             snapshotLines = new ArrayList<>(pendingLines);
@@ -221,16 +237,7 @@ public class DashboardTelemetry {
                 pendingNumeric.keySet().retainAll(retained);
                 pendingLines.clear();
             }
-            toRun = new ArrayList<>(actions.values());
         }
-        for (Runnable action : toRun) {
-            try {
-                action.run();
-            } catch (RuntimeException ignored) {
-                // A telemetry action must not kill the OpMode loop.
-            }
-        }
-        return true;
     }
 
     /** Packet sequence number of the last {@link #update()} (0 before the first). */
@@ -256,6 +263,26 @@ public class DashboardTelemetry {
         synchronized (lock) {
             Map<String, Double> source = hasSnapshot ? snapshotNumeric : pendingNumeric;
             return Collections.unmodifiableMap(new LinkedHashMap<>(source));
+        }
+    }
+
+    static final class NumericPacket {
+        final long seq;
+        final long timeMs;
+        final Map<String, Double> values;
+
+        NumericPacket(long seq, long timeMs, Map<String, Double> values) {
+            this.seq = seq;
+            this.timeMs = timeMs;
+            this.values = Collections.unmodifiableMap(values);
+        }
+    }
+
+    NumericPacket numericPacketAfter(long seq) {
+        synchronized (lock) {
+            // Published maps are replaced, not mutated.
+            return hasSnapshot && updateSeq > seq
+                    ? new NumericPacket(updateSeq, updateTimeMs, snapshotNumeric) : null;
         }
     }
 
@@ -409,11 +436,12 @@ public class DashboardTelemetry {
     }
 
     /**
-     * Wraps {@code real} and installs the wrapper on the active OpMode
-     * via {@link Hooks#injectCustomTelemetry(Telemetry)} (a no-op with a
-     * log warning if the event loop does not exist yet).
+     * Wraps {@code real} and installs the wrapper on the active user
+     * OpMode via {@link Hooks#injectCustomTelemetry(Telemetry)}. If no
+     * user OpMode is active, the wrapper is returned but not installed;
+     * a warning is logged.
      *
-     * @return the wrapped telemetry that was injected
+     * @return the wrapped telemetry
      */
     public static Telemetry inject(DashboardTelemetry capture, Telemetry real) {
         Telemetry wrapped = capture.wrap(real);
@@ -521,7 +549,7 @@ public class DashboardTelemetry {
                     // lines stay pending for the next update.
                     Object result = invokeReal(method, args);
                     if (Boolean.FALSE.equals(result)) return false;
-                    update();
+                    publish();
                     return result != null ? result : true;
                 }
                 case "setAutoClear":
@@ -650,7 +678,7 @@ public class DashboardTelemetry {
     }
 
     private class ItemHandler implements InvocationHandler {
-        private String caption;
+        private volatile String caption;
         private final Object realItem;
         private final CapturingHandler owner;
 
@@ -667,26 +695,33 @@ public class DashboardTelemetry {
                     return caption;
                 case "setCaption": {
                     String next = args != null ? (String) args[0] : null;
+                    if (next == null) {
+                        next = "";
+                    }
                     synchronized (lock) {
-                        if (caption != null && pendingData.containsKey(caption)) {
+                        if (caption != null && !caption.equals(next) && pendingData.containsKey(caption)) {
                             // Rebuild to keep display order under the new name.
                             Map<String, String> rebuilt = new LinkedHashMap<>();
                             for (Map.Entry<String, String> e : pendingData.entrySet()) {
+                                if (e.getKey().equals(next)) continue;
                                 rebuilt.put(e.getKey().equals(caption) ? next : e.getKey(),
                                         e.getValue());
                             }
                             pendingData.clear();
                             pendingData.putAll(rebuilt);
                             Double number = pendingNumeric.remove(caption);
-                            if (number != null && next != null) {
+                            pendingNumeric.remove(next);
+                            if (number != null) {
                                 pendingNumeric.put(next, number);
                             }
-                            if (retained.remove(caption) && next != null) {
+                            boolean wasRetained = retained.remove(caption);
+                            retained.remove(next);
+                            if (wasRetained) {
                                 retained.add(next);
                             }
                         }
+                        caption = next;
                     }
-                    caption = next;
                     forward(method, args);
                     return proxy;
                 }
@@ -778,4 +813,3 @@ public class DashboardTelemetry {
         }
     }
 }
-

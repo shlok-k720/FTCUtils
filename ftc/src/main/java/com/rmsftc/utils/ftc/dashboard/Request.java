@@ -13,10 +13,10 @@ import java.util.TreeMap;
  * request is delegated to a page ({@code /api/page/<id>/...}), the server
  * first offers it with {@code path} set to the part after the page id
  * (for example {@code "/data"} or {@code "/set"}) and {@link #fullPath}
- * holding the complete path; if the page declines (returns {@code null}
- * or 404) it is offered again with {@code path == fullPath}. Either
- * convention therefore works in page code, and {@link #subPath} always
- * holds the after-the-page-id part.
+ * holding the complete path; if the page declines (returns {@code null},
+ * or 404 to a GET/HEAD) it is offered again with {@code path == fullPath}.
+ * Either convention therefore works in page code, and {@link #subPath}
+ * always holds the after-the-page-id part.
  *
  * <p>Fields are public for brevity; matching accessor methods
  * ({@link #method()}, {@link #path()}, …) and bean-style getters are

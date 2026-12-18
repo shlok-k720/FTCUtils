@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -129,7 +130,7 @@ public class FtcOpModeControl implements OpModeControl {
                 }
                 infos.add(new OpModeInfo((String) name,
                         stringField(meta, "group"),
-                        flavor == null ? "" : flavor.toLowerCase(),
+                        flavor == null ? "" : flavor.toLowerCase(Locale.ROOT),
                         stringField(meta, "description")));
             }
             return infos;
@@ -159,6 +160,10 @@ public class FtcOpModeControl implements OpModeControl {
     @Override
     public String activeName() {
         OpModeManagerImpl manager = manager();
+        return activeName(manager);
+    }
+
+    private String activeName(OpModeManagerImpl manager) {
         if (manager == null) return null;
         try {
             return manager.getActiveOpModeName();
@@ -170,8 +175,12 @@ public class FtcOpModeControl implements OpModeControl {
     @Override
     public String state() {
         OpModeManagerImpl manager = manager();
+        return state(manager);
+    }
+
+    private String state(OpModeManagerImpl manager) {
         if (manager == null) return "unavailable";
-        String active = activeName();
+        String active = activeName(manager);
         if (active == null || OpModeManagerImpl.DEFAULT_OP_MODE_NAME.equals(active)) {
             return "stopped";
         }
@@ -185,7 +194,7 @@ public class FtcOpModeControl implements OpModeControl {
                 String name = ((Enum<?>) state).name();
                 if ("INIT".equals(name)) return "init";
                 if ("LOOPING".equals(name)) return "running";
-                return name.toLowerCase();
+                return name.toLowerCase(Locale.ROOT);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             // Fall through to the coarse answer below.
@@ -201,15 +210,11 @@ public class FtcOpModeControl implements OpModeControl {
         // Refuse names the robot does not have (when the list is known)
         // instead of reporting success for an init that goes nowhere.
         List<OpModeInfo> infos = opModeInfos();
-        if (!infos.isEmpty()) {
-            boolean known = false;
-            for (OpModeInfo info : infos) {
-                if (info.name.equals(name)) {
-                    known = true;
-                    break;
-                }
-            }
-            if (!known) return false;
+        if (!infos.isEmpty() && !containsName(infos, name)) {
+            // The list is cached; an OpMode registered since may be missing.
+            cachedInfos = null;
+            infos = opModeInfos();
+            if (!infos.isEmpty() && !containsName(infos, name)) return false;
         }
         try {
             manager.initOpMode(name);
@@ -219,13 +224,20 @@ public class FtcOpModeControl implements OpModeControl {
         }
     }
 
+    private static boolean containsName(List<OpModeInfo> infos, String name) {
+        for (OpModeInfo info : infos) {
+            if (info.name.equals(name)) return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean start() {
         OpModeManagerImpl manager = manager();
         if (manager == null) return false;
         // Nothing init'ed: starting the default stop OpMode is a no-op
         // the UI should not report as "Started".
-        String active = activeName();
+        String active = activeName(manager);
         if (active == null
                 || OpModeManagerImpl.DEFAULT_OP_MODE_NAME.equals(active)) {
             return false;
@@ -242,7 +254,7 @@ public class FtcOpModeControl implements OpModeControl {
     public boolean stop() {
         OpModeManagerImpl manager = manager();
         if (manager == null) return false;
-        if ("stopped".equals(state())) return false;
+        if ("stopped".equals(state(manager))) return false;
         try {
             manager.stopActiveOpMode();
             return true;
