@@ -358,11 +358,12 @@ class DriverStationTest {
     @Test
     void webUiRendersPanelsOnDriverStationPage() {
         String js = DashboardAssets.js();
-        // One DriverStation page with panel sections, panel APIs
-        // nested under it, and no standalone panel page routes.
-        assertTrue(js.contains("renderDriverStation"), js.length() + "");
-        assertTrue(js.contains("'/api/page/driverstation/' + panel"));
-        assertTrue(js.contains("panel-opmodes-body"));
+        // One DriverStation page (a PanelPageGroup) with panel
+        // sections, panel APIs nested under the group, and no
+        // standalone panel page routes.
+        assertTrue(js.contains("renderPageGroup"), js.length() + "");
+        assertTrue(js.contains("'/api/page/' + group.id + '/' + panel"));
+        assertTrue(js.contains("panel-") && js.contains("-body"));
         assertFalse(js.contains("/api/page/opmodes/"));
         assertFalse(js.contains("/api/page/telemetry/"));
         assertFalse(js.contains("/api/page/logcat/"));

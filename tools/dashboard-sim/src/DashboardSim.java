@@ -1,5 +1,12 @@
 import com.rmsftc.utils.ftc.dashboard.DashboardConfig;
 import com.rmsftc.utils.ftc.dashboard.OpModeControl;
+import com.rmsftc.utils.ftc.dashboard.Page;
+import com.rmsftc.utils.ftc.dashboard.PanelPageGroup;
+import com.rmsftc.utils.ftc.dashboard.AccordionPageGroup;
+import com.rmsftc.utils.ftc.dashboard.GridPageGroup;
+import com.rmsftc.utils.ftc.dashboard.SequentialPageGroup;
+import com.rmsftc.utils.ftc.dashboard.SplitPageGroup;
+import com.rmsftc.utils.ftc.dashboard.TabPageGroup;
 import com.rmsftc.utils.ftc.dashboard.pages.ConfigPage;
 import com.rmsftc.utils.ftc.dashboard.pages.DriverStationPage;
 import com.rmsftc.utils.ftc.dashboard.pages.GraphPage;
@@ -129,6 +136,7 @@ public final class DashboardSim {
 
     public static void main(String[] args) throws Exception {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 20373;
+        boolean locked = args.length > 1 && "locked".equals(args[1]);
         File logDir = makeLogFiles();
 
         MockOpModes opModes = new MockOpModes();
@@ -155,6 +163,65 @@ public final class DashboardSim {
                 new ConfigPage(),
                 new LogcatPage(LogcatPage.DEFAULT_CAPACITY,
                         "/bin/sh", "-c", FAKE_LOGCAT)));
+
+        // A custom panel group + a sequential group, to eyeball
+        // the generic PageGroup layouts (drag handles, grid,
+        // stacking) next to the DriverStation.
+        dashboard.addPage(new PanelPageGroup("pit", "Pit")
+                .description("Custom PanelPageGroup example.")
+                .order(20)
+                .columns(2)
+                .place(new TelemetryPage(), 0, 0)
+                .place(new GraphPage(), 0, 1)
+                .place(new Page() {
+                    @Override
+                    public String id() {
+                        return "notes";
+                    }
+
+                    @Override
+                    public String title() {
+                        return "Notes";
+                    }
+
+                    @Override
+                    public String html() {
+                        return "<div class=\"card\">Custom HTML panel "
+                                + "inside a PanelPageGroup.</div>";
+                    }
+                }, 1, 0, 1, 2));
+        dashboard.addPage(new SequentialPageGroup("stack", "Stack")
+                .description("Custom SequentialPageGroup example.")
+                .order(21)
+                .add(new TelemetryPage())
+                .add(new GraphPage()));
+        dashboard.addPage(new TabPageGroup("tabs", "Tabs",
+                new TelemetryPage(), new GraphPage(),
+                new ConfigPage())
+                .description("TabPageGroup example.")
+                .order(22)
+                .activeTab("graph"));
+        dashboard.addPage(new SplitPageGroup("split", "Split",
+                new TelemetryPage(), new GraphPage())
+                .description("SplitPageGroup example (drag the divider).")
+                .order(23)
+                .ratio(0.4));
+        dashboard.addPage(new AccordionPageGroup("accordion", "Accordion",
+                new OpModePage(), new ConfigPage(),
+                new LogcatPage(LogcatPage.DEFAULT_CAPACITY,
+                        "/bin/sh", "-c", FAKE_LOGCAT))
+                .description("AccordionPageGroup example.")
+                .order(24)
+                .open("opmodes"));
+        dashboard.addPage(new GridPageGroup("grid", "Grid",
+                new TelemetryPage(), new GraphPage(),
+                new OpModePage(), new ConfigPage())
+                .description("GridPageGroup example.")
+                .order(25)
+                .columns(2));
+        if (locked) {
+            dashboard.locked(true);
+        }
 
         dashboard.config().scan(DashboardSim.class);
         dashboard.config()

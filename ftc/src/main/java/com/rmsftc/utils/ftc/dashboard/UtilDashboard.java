@@ -134,6 +134,7 @@ public final class UtilDashboard implements DashboardContext {
     private File logDirectory = new File(DEFAULT_LOG_DIRECTORY);
     private volatile long broadcastIntervalMs = 250;
     private boolean autoGraphTelemetry = true;
+    private volatile boolean locked;
     private java.util.function.Supplier<Double> batteryVoltageSupplier;
     private final AtomicBoolean tickerFailureLogged = new AtomicBoolean();
 
@@ -236,6 +237,25 @@ public final class UtilDashboard implements DashboardContext {
     /** Alias for {@link #accentColor(String)}. */
     public UtilDashboard accent(String accentColor) {
         return accentColor(accentColor);
+    }
+
+    /**
+     * Locks every page group's layout: browsers cannot drag
+     * panels to rearrange {@link PageGroup}s (the DriverStation
+     * included). A group can also lock itself with
+     * {@link PageGroup#locked(boolean)}; either lock wins.
+     * Default unlocked (drag to rearrange, persisted per
+     * browser). Lock it for pit/competition displays.
+     */
+    public UtilDashboard locked(boolean locked) {
+        this.locked = locked;
+        broadcast("pages", "{}");
+        return this;
+    }
+
+    /** True if drag-to-rearrange is disabled dashboard-wide. */
+    public boolean isLocked() {
+        return locked;
     }
 
     /**
@@ -961,14 +981,18 @@ public final class UtilDashboard implements DashboardContext {
                     out.append(',');
                 }
                 first = false;
-                out.append(Json.obj()
+                Json.Builder pageJson = Json.obj()
                         .put("id", page.id())
                         .put("title", page.title())
                         .put("description", page.description() == null
                                 ? "" : page.description())
                         .put("icon", page.icon() == null ? "" : page.icon())
-                        .put("html", page.html() == null ? "" : page.html())
-                        .build());
+                        .put("html", page.html() == null ? "" : page.html());
+                if (page instanceof PageGroup) {
+                    pageJson.putRaw("group",
+                            ((PageGroup) page).layoutJson());
+                }
+                out.append(pageJson.build());
             }
             out.append("]}");
             return Response.json(out.toString());
@@ -1150,6 +1174,7 @@ public final class UtilDashboard implements DashboardContext {
                     .put("homePageId", homePageId)
                     .put("port", port)
                     .put("running", running)
+                    .put("locked", locked)
                     .put("batteryVoltage", Double.isNaN(voltage)
                             ? null : Math.round(voltage * 100.0) / 100.0)
                     .put("url", url)

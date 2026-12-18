@@ -4,7 +4,8 @@
 # mock robot data. Nothing here is shipped: tools/ is not a Gradle
 # module (see settings.gradle.kts) and no artifact includes it.
 #
-# Usage: tools/dashboard-sim/run.sh [port]   (default 20373)
+# Usage: tools/dashboard-sim/run.sh [port] [locked]   (default 20373)
+# "locked" starts the dashboard layout-locked (no drag rearranging).
 # Then open http://127.0.0.1:20373/
 set -euo pipefail
 
@@ -24,4 +25,4 @@ find ftc/src/main/java/com/rmsftc/utils/ftc/dashboard -name '*.java' >> "$OUT/so
 find tools/dashboard-sim/stubs tools/dashboard-sim/src -name '*.java' >> "$OUT/sources.txt"
 
 "$JAVAC" -d "$OUT/classes" @"$OUT/sources.txt"
-exec "$JAVA" -cp "$OUT/classes" DashboardSim "$PORT"
+exec "$JAVA" -cp "$OUT/classes" DashboardSim "$@"

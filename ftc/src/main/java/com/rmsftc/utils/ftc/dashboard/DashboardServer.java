@@ -821,15 +821,19 @@ public final class DashboardServer {
             }
             first = false;
             String html = safe(page.html());
-            out.append(Json.obj()
+            Json.Builder pageJson = Json.obj()
                     .put("id", page.id())
                     .put("title", page.title())
                     .put("description", safe(page.description()))
                     .put("icon", safe(page.icon()))
                     .put("order", page.order())
                     .put("home", page.id() != null && page.id().equals(homeId))
-                    .put("html", html)
-                    .build());
+                    .put("html", html);
+            if (page instanceof PageGroup) {
+                pageJson.putRaw("group",
+                        ((PageGroup) page).layoutJson());
+            }
+            out.append(pageJson.build());
         }
         out.append("]}");
         return out.toString();
