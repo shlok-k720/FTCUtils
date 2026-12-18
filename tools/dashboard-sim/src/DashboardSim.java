@@ -1,7 +1,12 @@
 import com.rmsftc.utils.ftc.dashboard.DashboardConfig;
 import com.rmsftc.utils.ftc.dashboard.OpModeControl;
+import com.rmsftc.utils.ftc.dashboard.pages.ConfigPage;
+import com.rmsftc.utils.ftc.dashboard.pages.DriverStationPage;
+import com.rmsftc.utils.ftc.dashboard.pages.GraphPage;
+import com.rmsftc.utils.ftc.dashboard.pages.LogcatPage;
+import com.rmsftc.utils.ftc.dashboard.pages.OpModePage;
+import com.rmsftc.utils.ftc.dashboard.pages.TelemetryPage;
 import com.rmsftc.utils.ftc.dashboard.UtilDashboard;
-import com.rmsftc.utils.logger.Logger;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -141,6 +146,16 @@ public final class DashboardSim {
                         System.currentTimeMillis() / 20000.0))
                 .addDefaultPages();
 
+        // Desktop has no Android logcat: swap in a DriverStation
+        // whose Logcat panel reads a fake logcat process printing
+        // threadtime lines from many tags/pids, like the real
+        // stream (SDK, user code, System.out, FTCUtils Logger).
+        dashboard.addPage(new DriverStationPage(
+                new OpModePage(), new TelemetryPage(), new GraphPage(),
+                new ConfigPage(),
+                new LogcatPage(LogcatPage.DEFAULT_CAPACITY,
+                        "/bin/sh", "-c", FAKE_LOGCAT)));
+
         dashboard.config().scan(DashboardSim.class);
         dashboard.config()
                 .registerInt("Intake", "powerPercent",
@@ -167,8 +182,6 @@ public final class DashboardSim {
         dashboard.start();
         System.out.println("[sim] UtilDashboard at http://127.0.0.1:"
                 + dashboard.getPort() + "/  (Ctrl+C to stop)");
-
-        seedLogcat();
         long startMs = System.currentTimeMillis();
         int tick = 0;
         while (true) {
@@ -196,29 +209,33 @@ public final class DashboardSim {
                     13.4 + 0.5 * Math.sin(t / 20.0));
             dashboard.graphs().add("loop ms", 6.5 + Math.abs(Math.sin(t * 2)));
             if (tick % 20 == 0) {
-                Logger.info("Sim", "tick " + tick + " rpm=" + Math.round(rpm));
-            }
-            if (tick % 100 == 0) {
-                Logger.warn("Shooter", "rpm droop under load: "
-                        + Math.round(rpm) + " vs target " + Math.round(targetRpm));
-            }
-            if (tick % 20 == 0) {
                 appendSimLog(logDir, tick, rpm);
             }
             Thread.sleep(100);
         }
     }
 
-    private static void seedLogcat() {
-        Logger.info("UtilDashboard", "simulator started");
-        Logger.debug("Vision", "ArduCam streaming 640x480, tag 34 tx=1.24");
-        Logger.info("Auto", "planner matrix ready: 24 plans");
-        Logger.warn("Limelight", "pipeline switch slow: 812 ms");
-        Logger.error("Intake", "motor current spike 4.9 A (simulated)");
-        Logger.info("Shooter", "flywheel at speed");
-        Logger.info("A very long log caption for layout stress",
-                "a very long log line that should wrap inside the logcat panel instead of pushing the page sideways on narrow screens");
-    }
+    /**
+     * Stand-in for {@code logcat -v threadtime}: seed lines from
+     * many tags/pids/levels, then a live tick every 2 seconds.
+     */
+    private static final String FAKE_LOGCAT =
+            "emit() { printf '%s %5d %5d %s %s: %s\\n' \"$(date '+%m-%d %H:%M:%S.000')\" \"$1\" \"$2\" \"$3\" \"$4\" \"$5\"; };"
+            + " echo '--------- beginning of main';"
+            + " emit 1234 1300 I RobotCore 'FTC Robot Controller starting';"
+            + " emit 1234 1300 D Vision 'ArduCam streaming 640x480, tag 34 tx=1.24';"
+            + " emit 1234 1400 I Auto 'planner matrix ready: 24 plans';"
+            + " emit 1234 1400 W Limelight 'pipeline switch slow: 812 ms';"
+            + " emit 1234 1500 E Intake 'motor current spike 4.9 A (simulated)';"
+            + " emit 1234 1500 I System.out 'hello from user code';"
+            + " emit 1234 1600 I FTCUtils '[INFO] Shooter: flywheel at speed';"
+            + " emit 1234 1600 V Pinpoint 'odo tick x=70.75 y=70.75 h=0.0';"
+            + " emit 1234 1700 I LongTagForLayoutStress 'a very long log line that should wrap inside the logcat panel instead of pushing the page sideways on narrow screens';"
+            + " i=0; while true; do sleep 2; i=$((i+1));"
+            + " emit 1234 1400 I FTCUtils \"[INFO] Sim: tick $i\";"
+            + " if [ $((i % 5)) -eq 0 ]; then"
+            + " emit 1234 1400 W Shooter 'rpm droop under load'; fi;"
+            + " done";
 
     private static String stamp(long epochMs) {
         return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)

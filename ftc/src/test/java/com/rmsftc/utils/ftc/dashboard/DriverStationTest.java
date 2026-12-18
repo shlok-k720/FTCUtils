@@ -221,30 +221,45 @@ class DriverStationTest {
             assertFalse(cleared.body().contains("batteryVolts"),
                     cleared.body());
 
-            // Logcat panel.
-            Logger.info("Shooter", "spun up");
+            // Logcat panel: real Android logcat stream. On a
+            // desktop JVM there is no logcat binary, so the panel
+            // reports unavailable instead of Logger-bus lines.
             Response log = page.onApi(request("GET", "/logcat/data"));
-            assertTrue(log.body().contains("spun up"), log.body());
+            assertEquals(200, log.status(), log.body());
+            assertTrue(log.body().contains("\"source\":"),
+                    log.body());
+            assertFalse(log.body().contains("spun up"), log.body());
             assertEquals(200, page.onApi(
                     request("POST", "/logcat/clear")).status());
-            assertFalse(page.onApi(request("GET", "/logcat/data")).body()
-                    .contains("spun up"));
         } finally {
             page.detach();
         }
     }
 
     @Test
-    void attachPropagatesToPanelsAndDetachReleasesLogcatSink() {
+    void attachPropagatesToPanelsAndDetachStopsLogcatReader()
+            throws Exception {
         FakeContext context = new FakeContext();
-        DriverStationPage page = new DriverStationPage();
-        LogcatPage logcat = (LogcatPage) page.panel("logcat");
+        LogcatPage logcat = new LogcatPage(1000, "/bin/sh", "-c",
+                "i=0; while true; do"
+                        + " echo \"12-17 21:00:00.100  1234  1300 I Tag: line $i\";"
+                        + " i=$((i+1)); sleep 0.05; done");
+        DriverStationPage page = new DriverStationPage(
+                new OpModePage(),
+                new com.rmsftc.utils.ftc.dashboard.pages.TelemetryPage(),
+                new com.rmsftc.utils.ftc.dashboard.pages.GraphPage(),
+                new com.rmsftc.utils.ftc.dashboard.pages.ConfigPage(),
+                logcat);
         page.attach(context);
         for (Page panel : page.panels()) {
             assertTrue(panel.hasContext(), panel.id());
         }
-        Logger.info("Shooter", "live line");
-        assertEquals(1, logcat.snapshot().size());
+        long deadline = System.currentTimeMillis() + 10000;
+        while (logcat.snapshot().isEmpty()
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(25);
+        }
+        assertFalse(logcat.snapshot().isEmpty(), "reader never streamed");
         assertTrue(context.broadcasts.toString().contains("logcat:"),
                 context.broadcasts.toString());
 
@@ -252,8 +267,10 @@ class DriverStationTest {
         for (Page panel : page.panels()) {
             assertFalse(panel.hasContext(), panel.id());
         }
-        Logger.info("Shooter", "after detach");
-        assertEquals(1, logcat.snapshot().size());
+        int stoppedAt = logcat.snapshot().size();
+        Thread.sleep(400);
+        assertEquals(stoppedAt, logcat.snapshot().size(),
+                "reader kept streaming after detach");
     }
 
     @Test
@@ -276,7 +293,6 @@ class DriverStationTest {
 
             // A panel-scoped clear only clears that panel; a bare
             // clear is offered to every panel (old broadcast behavior).
-            Logger.info("Shooter", "line");
             context.graphs.add("batteryVolts", 12.5);
             page.onMessage("{\"page\":\"driverstation\","
                     + "\"panel\":\"logcat\"}");
@@ -363,15 +379,27 @@ class DriverStationTest {
     @Test
     void webUiHasOpModeDropdownsAndLogViewer() {
         String js = DashboardAssets.js();
-        // OpModes bucket by flavor into Auto/TeleOp/Utility dropdowns.
+        // FTC Dashboard style: one dropdown to select the OpMode,
+        // grouped Auto/TeleOp/Utility in optgroups, with Init,
+        // Start, and Stop as separate controls.
         assertTrue(js.contains("opBucket"), "bucketing present");
         assertTrue(js.contains("'Auto'") && js.contains("'TeleOp'")
-                && js.contains("'Utility'"), "three dropdowns");
-        assertTrue(js.contains("data-op-group"), "collapsible headers");
-        assertTrue(js.contains("aria-expanded"), "dropdown a11y state");
-        assertTrue(DashboardAssets.css().contains(".op-group-head"));
-        // Search still spans groups; init/start wiring unchanged.
-        assertTrue(js.contains("data-init") && js.contains("data-start"));
+                && js.contains("'Utility'"), "three optgroups");
+        assertTrue(js.contains("'<optgroup label=\""), "optgroup dropdown");
+        assertTrue(js.contains("id=\"op-select\""), "OpMode dropdown");
+        assertTrue(js.contains("id=\"op-init\""), "separate Init control");
+        assertTrue(js.contains("id=\"op-start\""), "separate Start control");
+        assertTrue(js.contains("id=\"op-stop\""), "separate Stop control");
+        assertTrue(DashboardAssets.css().contains(".op-select"));
+        // Start is available only after Init of the selected
+        // OpMode: no per-row Start, no init-then-start shortcut.
+        assertTrue(js.contains("startBtn.disabled = state.opBusy || !initDone"),
+                "Start gated on Init");
+        assertTrue(js.contains("info.state === 'init' && selected"),
+                "initDone derives from robot state + selection");
+        assertFalse(js.contains("data-start"), "no per-row Start buttons");
+        assertFalse(js.contains("opInitThenStart"), "no init-then-start");
+        assertFalse(js.contains("data-op-group"), "no collapsible lists");
         // Log viewer: view route, follow, level/type filters, earlier.
         assertTrue(js.contains("/api/page/logger/view?"), "view endpoint");
         assertTrue(js.contains("openLogViewer"), "viewer opens in page");

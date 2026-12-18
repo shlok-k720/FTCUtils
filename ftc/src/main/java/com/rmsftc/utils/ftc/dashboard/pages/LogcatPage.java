@@ -4,10 +4,6 @@ import com.rmsftc.utils.ftc.dashboard.Json;
 import com.rmsftc.utils.ftc.dashboard.Page;
 import com.rmsftc.utils.ftc.dashboard.Request;
 import com.rmsftc.utils.ftc.dashboard.Response;
-import com.rmsftc.utils.logger.LogLevel;
-import com.rmsftc.utils.logger.LogSystem;
-import com.rmsftc.utils.logger.LogType;
-import com.rmsftc.utils.logger.Logger;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -25,61 +21,102 @@ import java.util.Locale;
  * added directly; by default it only appears inside
  * {@link DriverStationPage}).
  *
- * A scrolling log view fed by the core {@link Logger} bus: it
- * registers a {@link Logger.TypedSink} that buffers the most
- * recent lines (the same events telemetry/logcat/file sinks
- * receive, so {@link LogType} filtering applies). Lines are
- * rendered {@code [LEVEL] caption: data}, with the type shown for
- * non-UTILITY events. Rendered by the web UI itself (built-in
- * page type), so {@link #html()} stays empty.
+ * <p>A scrolling view of the actual Android logcat stream: a
+ * reader thread runs {@code logcat -v threadtime -T <capacity>}
+ * (the last {@code capacity} lines, then live) and buffers what
+ * it prints — every tag and process Android permits this app to
+ * see. That includes the FTC SDK, RobotCore, {@code System.out},
+ * crashes, and FTCUtils {@code Logger} lines that reach logcat
+ * through {@code LogSinks.logcat()} / {@code android.util.Log},
+ * not just Logger-bus events. Android restricts an app to its
+ * own uid's logs (other apps' lines need the signature-level
+ * READ_LOGS permission), so "all tags/processes" means all of
+ * this app's, which on the Robot Controller is the robot code
+ * plus the SDK.
  *
- * <p>The sink attaches when the page is constructed, so buffering
- * covers everything from then on. The dashboard calls
- * {@link #onDetach()} when the page is removed or replaced, which
- * detaches the sink; {@link #onAttach()} re-attaches (API calls lazily attach only if never detached; an explicit
- * detach is final until {@link #onAttach()} is called again).
+ * <p>The reader starts when the page is constructed, so the
+ * buffer covers everything from then on (plus the replayed
+ * tail). If the logcat process exits (logd restart, permission
+ * change) it is restarted with backoff while the page stays
+ * attached; if there is no logcat binary at all (desktop JVM,
+ * unit tests) the panel reports {@code "source":"unavailable"}
+ * and keeps retrying slowly instead of spinning. The dashboard
+ * calls {@link #onDetach()} when the page is removed or
+ * replaced, which kills the process; {@link #onAttach()}
+ * restarts it (API calls lazily attach only if never detached;
+ * an explicit detach is final until {@link #onAttach()} is
+ * called again).
  *
  * <p>API:
  * <ul>
  *   <li>{@code GET /api/page/driverstation/logcat/data} —
- *       {@code {"lines":[...],"source":"buffer"}} from the buffer.
- *       With {@code ?source=logcat} it instead shells out to
- *       {@code logcat -d -t 200}, which also catches Android/runtime
- *       lines the Logger bus never saw, and answers
- *       {@code "source":"logcat"} — including when the device log is
- *       genuinely empty ({@code "lines":[]}). Only when logcat is
- *       unavailable (no binary, no permission, timeout, non-zero
- *       exit) does it fall back to the buffer, marked
- *       {@code "source":"buffer"}, so empty and unavailable are
- *       distinguishable.</li>
- *   <li>{@code POST /api/page/driverstation/logcat/clear} — empties the buffer.</li>
+ *       {@code {"lines":[...],"source":"logcat"}} from the
+ *       buffer, or {@code "source":"unavailable"} when logcat
+ *       could not be started.</li>
+ *   <li>{@code POST /api/page/driverstation/logcat/clear} —
+ *       empties the buffer (the device log itself is untouched;
+ *       new lines keep streaming in).</li>
  * </ul>
  * The WebSocket message {@code "clear"} does the same as the POST.
  * Each new line is also pushed live as a {@code "logcat"} WebSocket
  * message ({@code {"lines":["..."]}}) once the page is attached to a
  * dashboard, so the browser view streams instead of only polling;
  * the poll remains as the resync path after a reconnect.
+ * Rendered by the web UI itself (built-in page type), so
+ * {@link #html()} stays empty.
  */
 public class LogcatPage extends Page {
 
-    /** Default buffer size: the last 500 delivered log events. */
-    public static final int DEFAULT_CAPACITY = 500;
+    /** Default buffer size: the last 1000 logcat lines. */
+    public static final int DEFAULT_CAPACITY = 1000;
+
+    /** Lines longer than this are truncated before buffering. */
+    private static final int MAX_LINE_CHARS = 4000;
 
     private final int capacity;
+    private final String[] command;
     private final Deque<String> lines = new ArrayDeque<>();
-    private LogSystem sink;
-    private boolean detached;
+
+    private Thread reader;
+    private volatile Process process;
+    private volatile boolean detached;
+    private volatile boolean everConnected;
+    private volatile boolean unavailable;
 
     public LogcatPage() {
         this(DEFAULT_CAPACITY);
     }
 
     public LogcatPage(int capacity) {
+        this(capacity, defaultCommand(capacity));
+    }
+
+    /**
+     * A logcat panel reading from a custom command instead of the
+     * device {@code logcat} — for the desktop simulator and tests,
+     * which feed it a stand-in process printing threadtime-shaped
+     * lines. The command is restarted with backoff whenever it
+     * exits while the page is attached.
+     */
+    public LogcatPage(int capacity, String... command) {
         if (capacity <= 0) {
             throw new IllegalArgumentException("capacity <= 0");
         }
+        if (command == null || command.length == 0
+                || command[0] == null || command[0].isEmpty()) {
+            throw new IllegalArgumentException("empty logcat command");
+        }
         this.capacity = capacity;
+        this.command = command.clone();
         onAttach();
+    }
+
+    private static String[] defaultCommand(int capacity) {
+        // -T replays the last <capacity> lines, then streams live
+        // (unlike -t, it does not imply -d/dump-and-exit). No pid
+        // or tag filter: show everything Android permits.
+        return new String[] {"logcat", "-v", "threadtime",
+                "-T", String.valueOf(Math.max(1, capacity))};
     }
 
     @Override
@@ -94,7 +131,7 @@ public class LogcatPage extends Page {
 
     @Override
     public String description() {
-        return "Recent Logger events, live in the browser.";
+        return "Android logcat (all tags), live in the browser.";
     }
 
     @Override
@@ -102,56 +139,52 @@ public class LogcatPage extends Page {
         return 50;
     }
 
-    /** Starts buffering Logger events. Idempotent. */
+    /** Starts the logcat reader thread. Idempotent. */
     @Override
     public synchronized void onAttach() {
         detached = false;
-        if (sink != null) {
+        if (reader != null && reader.isAlive()) {
             return;
         }
-        sink = Logger.attachSink(new Logger.TypedSink() {
+        reader = new Thread(new Runnable() {
             @Override
-            public void log(LogType type, LogLevel level,
-                            String caption, String data) {
-                addLine(format(type, level, caption, data));
+            public void run() {
+                readLoop();
             }
-        });
+        }, "util-dashboard-logcat");
+        reader.setDaemon(true);
+        reader.start();
     }
 
-    /** Stops buffering and detaches the sink. Idempotent. */
+    /** Stops the reader and kills the logcat process. Idempotent. */
     @Override
     public synchronized void onDetach() {
         detached = true;
-        if (sink != null) {
-            Logger.removeLogger(sink);
-            sink = null;
+        Process running = process;
+        if (running != null) {
+            running.destroy();
+        }
+        Thread thread = reader;
+        if (thread != null) {
+            thread.interrupt();
         }
     }
 
     @Override
     public Response onApi(Request request) {
         synchronized (this) {
-            if (!detached && sink == null) onAttach();
+            if (!detached && (reader == null || !reader.isAlive())) {
+                onAttach();
+            }
         }
         String route = route(request);
         if (route.isEmpty() || "data".equals(route)) {
-            if ("logcat".equals(request.queryParam("source"))) {
-                List<String> device = deviceLogcatLines();
-                if (device != null) {
-                    // Ran successfully, even if it printed nothing:
-                    // an empty device log is not "unavailable".
-                    return Response.json(linesJson(device, "logcat"));
-                }
-                // Unavailable: no logcat binary, no permission,
-                // timeout, or not Android at all (unit tests).
-                // Fall through to the buffer, marked as such.
-            }
-            return Response.json(linesJson(snapshot(), "buffer"));
+            return Response.json(linesJson(snapshot(), source()));
         }
         if ("clear".equals(route)
                 && "POST".equalsIgnoreCase(request.method())) {
             clear();
-            return Response.json(linesJson(snapshot(), "buffer"));
+            return Response.json(linesJson(snapshot(), source()));
         }
         return Response.notFound();
     }
@@ -177,6 +210,90 @@ public class LogcatPage extends Page {
         }
     }
 
+    /** True once a logcat process has started successfully. */
+    public boolean isConnected() {
+        return everConnected;
+    }
+
+    private String source() {
+        return everConnected ? "logcat" : "unavailable";
+    }
+
+    /**
+     * Runs the logcat command, buffering stdout lines until
+     * detached. Restarts with backoff (1s doubling to 30s, reset
+     * by any received line) when the process exits or cannot be
+     * started, so a logd restart recovers on its own and a
+     * missing binary (desktop) retries slowly instead of spinning.
+     */
+    private void readLoop() {
+        long backoffMs = 1000;
+        while (!detached) {
+            Process started = null;
+            try {
+                started = Runtime.getRuntime().exec(command);
+                process = started;
+                everConnected = true;
+                unavailable = false;
+                drainStderr(started.getErrorStream());
+                BufferedReader in = new BufferedReader(
+                        new InputStreamReader(started.getInputStream(),
+                                StandardCharsets.UTF_8));
+                String line;
+                while (!detached && (line = in.readLine()) != null) {
+                    backoffMs = 1000;
+                    if (line.startsWith("--------- beginning of")) {
+                        continue;
+                    }
+                    addLine(line.length() > MAX_LINE_CHARS
+                            ? line.substring(0, MAX_LINE_CHARS) + "…"
+                            : line);
+                }
+            } catch (IOException | RuntimeException e) {
+                // No logcat binary / no permission / not Android.
+                unavailable = true;
+            } finally {
+                if (started != null) {
+                    started.destroy();
+                    if (process == started) {
+                        process = null;
+                    }
+                }
+            }
+            if (detached) {
+                break;
+            }
+            try {
+                Thread.sleep(backoffMs);
+            } catch (InterruptedException e) {
+                // onDetach interrupts; the loop condition decides.
+                if (detached) {
+                    break;
+                }
+            }
+            backoffMs = Math.min(backoffMs * 2, 30000);
+        }
+    }
+
+    /** Discards stderr so a chatty child never blocks on its pipe. */
+    private static void drainStderr(final InputStream stream) {
+        Thread drainer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    byte[] buffer = new byte[4096];
+                    while (stream.read(buffer) >= 0) {
+                        // discard
+                    }
+                } catch (IOException ignored) {
+                    // Pipe closed under us (destroy).
+                }
+            }
+        }, "util-dashboard-logcat-stderr");
+        drainer.setDaemon(true);
+        drainer.start();
+    }
+
     private void addLine(String line) {
         synchronized (lines) {
             lines.addLast(line);
@@ -192,20 +309,8 @@ public class LogcatPage extends Page {
                         "{\"lines\":[" + Json.quote(line) + "]}");
             }
         } catch (RuntimeException ignored) {
-            // A dashboard hiccup must not break the Logger bus.
+            // A dashboard hiccup must not kill the reader thread.
         }
-    }
-
-    private static String format(LogType type, LogLevel level,
-                                 String caption, String data) {
-        if (type == null) type = LogType.UTILITY;
-        if (level == null) level = LogLevel.INFO;
-        if (caption == null) caption = "";
-        if (data == null) data = "";
-        String prefix = type == LogType.UTILITY
-                ? "[" + level + "] "
-                : "[" + level + " " + type.label() + "] ";
-        return prefix + caption + ": " + data;
     }
 
     private static String linesJson(List<String> lines, String source) {
@@ -220,117 +325,6 @@ public class LogcatPage extends Page {
         }
         return json.append("],\"source\":").append(Json.quote(source))
                 .append('}').toString();
-    }
-
-    /** How long the device logcat dump may take before it is killed. */
-    static final long DEVICE_LOGCAT_TIMEOUT_MS = 2000;
-
-    /**
-     * The last 200 device logcat lines via {@code logcat -d -t 200}.
-     * An empty list means logcat ran and printed nothing; null means
-     * it is unavailable (no binary, permission, timeout, non-zero
-     * exit). Never throws into the request handler.
-     */
-    private static List<String> deviceLogcatLines() {
-        return runDeviceLogcat(
-                new String[] {"logcat", "-d", "-t", "200"},
-                DEVICE_LOGCAT_TIMEOUT_MS);
-    }
-
-    /**
-     * Runs {@code command} collecting up to 200 stdout lines.
-     * Package-private with the command/timeout as parameters so tests
-     * can drive it with a stand-in process.
-     *
-     * <p>Both stdout and stderr are drained on daemon threads (an
-     * undrained stderr pipe fills up and deadlocks the child), the
-     * wait is bounded by {@code timeoutMs} after which the process
-     * is destroyed, and an interrupt restores the thread's interrupt
-     * flag before returning null.
-     *
-     * @return stdout lines (possibly empty) on exit code 0, or null
-     *         when unavailable / timed out / interrupted / non-zero
-     */
-    static List<String> runDeviceLogcat(String[] command, long timeoutMs) {
-        Process process;
-        try {
-            process = Runtime.getRuntime().exec(command);
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
-        final List<String> out = new ArrayList<>();
-        Thread stdoutDrainer = drainer(process.getInputStream(), out, 200);
-        // stderr is drained and discarded: it must not block the
-        // child, and its text is not device log lines.
-        Thread stderrDrainer = drainer(process.getErrorStream(), null, 0);
-        stdoutDrainer.start();
-        stderrDrainer.start();
-        try {
-            long deadline = System.nanoTime()
-                    + Math.max(0, timeoutMs) * 1000000L;
-            while (true) {
-                try {
-                    int exit = process.exitValue();
-                    // Let the drainers finish reading what is left in
-                    // the pipes; bounded so a stuck pipe cannot hang
-                    // the request either.
-                    stdoutDrainer.join(500);
-                    stderrDrainer.join(100);
-                    if (exit != 0) return null;
-                    synchronized (out) {
-                        return new ArrayList<>(out);
-                    }
-                } catch (IllegalThreadStateException stillRunning) {
-                    if (System.nanoTime() >= deadline) {
-                        process.destroy();
-                        try { Thread.sleep(50); } catch (InterruptedException ie) {
-                            Thread.currentThread().interrupt();
-                        }
-                        if (process.isAlive()) process.destroyForcibly();
-                        return null;
-                    }
-                    Thread.sleep(10);
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            process.destroy();
-            return null;
-        } finally {
-            // No-op once exited; kills the child on every other path
-            // so no logcat process is ever left behind.
-            process.destroy();
-        }
-    }
-
-    /**
-     * Daemon thread reading {@code stream} to EOF. Keeps the first
-     * {@code keep} lines in {@code sink} (when non-null) and discards
-     * the rest, so the child never blocks on a full pipe.
-     */
-    private static Thread drainer(final InputStream stream,
-                                  final List<String> sink,
-                                  final int keep) {
-        Thread thread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        if (sink != null) {
-                            synchronized (sink) {
-                                if (sink.size() < keep) sink.add(line);
-                            }
-                        }
-                    }
-                } catch (IOException ignored) {
-                    // Pipe closed under us (destroy): nothing more to read.
-                }
-            }
-        }, "util-dashboard-logcat-drain");
-        thread.setDaemon(true);
-        return thread;
     }
 
     /** Last path segment, lower-cased; "" for the page root. */

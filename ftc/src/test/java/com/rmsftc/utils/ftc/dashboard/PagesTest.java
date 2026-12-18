@@ -332,46 +332,67 @@ class PagesTest {
         }
     }
 
+    /** A stand-in logcat process printing threadtime lines. */
+    private static LogcatPage fakeLogcat(int capacity, String script) {
+        return new LogcatPage(capacity, "/bin/sh", "-c", script);
+    }
+
+    private static void awaitLines(LogcatPage page, int count)
+            throws Exception {
+        long deadline = System.currentTimeMillis() + 10000;
+        while (page.snapshot().size() < count
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(25);
+        }
+        assertTrue(page.snapshot().size() >= count,
+                "wanted " + count + " lines, got " + page.snapshot());
+    }
+
     @Test
-    void logcatBuffersLoggerEventsAndClears() {
-        LogcatPage page = new LogcatPage(10);
+    void logcatStreamsProcessLinesAndClears() throws Exception {
+        // All tags/processes, not just FTCUtils Logger: SDK, user
+        // code, and System.out lines all arrive via logcat.
+        LogcatPage page = fakeLogcat(10,
+                "echo '12-17 21:00:00.100  1234  1300 I RobotCore: FTC starting';"
+                + " echo '12-17 21:00:00.200  1234  1400 W Shooter: rpm droop';"
+                + " echo '12-17 21:00:00.300  1234  1500 I System.out: hello';"
+                + " exec sleep 30");
         try {
-            Logger.info("Shooter", "spun up");
-            Logger.warn("Intake", "jam suspected");
+            awaitLines(page, 3);
             List<String> lines = page.snapshot();
-            assertEquals(2, lines.size(), lines.toString());
-            assertTrue(lines.get(0).contains("[INFO] Shooter: spun up"),
+            assertTrue(lines.get(0).contains("I RobotCore: FTC starting"),
                     lines.toString());
-            assertTrue(lines.get(1).contains("[WARN] Intake: jam suspected"),
+            assertTrue(lines.get(1).contains("W Shooter: rpm droop"),
                     lines.toString());
+            assertTrue(lines.get(2).contains("I System.out: hello"),
+                    lines.toString());
+            assertTrue(page.isConnected());
 
             Response data = page.onApi(request("GET", "/data"));
             assertEquals(200, data.status());
-            assertTrue(data.body().contains("spun up"), data.body());
+            assertTrue(data.body().contains("RobotCore"), data.body());
+            assertTrue(data.body().contains("\"source\":\"logcat\""),
+                    data.body());
 
             Response cleared = page.onApi(request("POST", "/clear"));
             assertEquals(200, cleared.status());
             assertTrue(page.snapshot().isEmpty());
-
-            Logger.info("Shooter", "again");
-            assertEquals(1, page.snapshot().size());
             page.onMessage("clear");
             assertTrue(page.snapshot().isEmpty());
         } finally {
             page.onDetach();
         }
-        // After detach, events no longer reach the page.
-        Logger.info("Shooter", "after detach");
-        assertTrue(page.snapshot().isEmpty());
     }
 
     @Test
-    void logcatBufferIsCapped() {
-        LogcatPage page = new LogcatPage(3);
+    void logcatBufferIsCapped() throws Exception {
+        LogcatPage page = fakeLogcat(3,
+                "i=0; while [ $i -lt 5 ]; do"
+                + " echo \"12-17 21:00:00.100  1234  1300 I Loop: iteration $i\";"
+                + " i=$((i+1)); done; exec sleep 30");
         try {
-            for (int i = 0; i < 5; i++) {
-                Logger.info("Loop", "iteration " + i);
-            }
+            awaitLines(page, 3);
+            Thread.sleep(200);
             List<String> lines = page.snapshot();
             assertEquals(3, lines.size(), lines.toString());
             assertTrue(lines.get(0).contains("iteration 2"), lines.toString());
@@ -380,4 +401,5 @@ class PagesTest {
             page.onDetach();
         }
     }
+
 }

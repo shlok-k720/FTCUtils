@@ -360,15 +360,24 @@ class DomainFixesTest {
     }
 
     @Test
-    void replacingLogcatPageDetachesItsSink() {
+    void replacingLogcatPageStopsItsReader() throws Exception {
         UtilDashboard dashboard = new UtilDashboard();
-        LogcatPage logcat = new LogcatPage(10);
+        LogcatPage logcat = new LogcatPage(1000, "/bin/sh", "-c",
+                "i=0; while true; do"
+                        + " echo \"12-17 21:00:00.100  1234  1300 I Tag: line $i\";"
+                        + " i=$((i+1)); sleep 0.05; done");
         dashboard.addPage(logcat);
-        Logger.info("DomainFixes", "before replace");
-        assertEquals(1, logcat.snapshot().size());
+        long deadline = System.currentTimeMillis() + 10000;
+        while (logcat.snapshot().isEmpty()
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(25);
+        }
+        assertFalse(logcat.snapshot().isEmpty(), "reader never streamed");
         dashboard.addPage(new RecordingPage("logcat"));
-        Logger.info("DomainFixes", "after replace");
-        assertEquals(1, logcat.snapshot().size());
+        int stoppedAt = logcat.snapshot().size();
+        Thread.sleep(400);
+        assertEquals(stoppedAt, logcat.snapshot().size(),
+                "reader kept streaming after replace");
     }
 
     // ------------------------------------------------------------------
