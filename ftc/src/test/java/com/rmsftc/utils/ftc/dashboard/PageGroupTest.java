@@ -259,6 +259,34 @@ class PageGroupTest {
     }
 
     @Test
+    void panelFreeformOffsets() {
+        Page a = named("a");
+        PanelPageGroup panel = new PanelPageGroup("pit3", "Pit")
+                .columns(2)
+                .place(a, 0, 0)
+                .place(named("b"), 0, 1)
+                .offset(a, 120, -40);
+        assertEquals(120, panel.placementOf("a").x());
+        assertEquals(-40, panel.placementOf("a").y());
+        assertEquals(0, panel.placementOf("b").x());
+        String json = panel.layoutJson();
+        assertTrue(json.contains("\"freeform\":true"), json);
+        assertTrue(json.contains("\"gap\":" + PanelPageGroup.GAP_PX), json);
+        assertTrue(json.contains("\"x\":120"), json);
+        assertTrue(json.contains("\"y\":-40"), json);
+        // Re-placing keeps the offset.
+        panel.place(a, 1, 0);
+        assertEquals(120, panel.placementOf("a").x());
+        String js = DashboardAssets.js();
+        assertTrue(js.contains("wireFreeformDrag"), "freeform drag");
+        assertTrue(js.contains("page-group-freeform"), "freeform space");
+        assertTrue(js.contains("Auto-scroll near viewport"),
+                "drag auto-scroll");
+        assertTrue(js.contains("setDragImage"), "ghost fix");
+        assertTrue(js.contains("wireSplitDividers"), "divider fix");
+    }
+
+    @Test
     void defaultPagesStillDriverStationGroup() {
         UtilDashboard dashboard = new UtilDashboard();
         dashboard.addDefaultPages();

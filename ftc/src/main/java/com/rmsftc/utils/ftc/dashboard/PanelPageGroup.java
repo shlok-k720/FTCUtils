@@ -21,31 +21,49 @@ import java.util.Map;
  *         .place(new LogcatPage(), 1, 0, 1, 2)); // full width
  * }</pre>
  *
- * <p>Rows and columns are zero-based. Children added without
- * {@link #place} (constructor varargs, {@link #add}) flow
- * row-major into the grid. On narrow screens the grid collapses
- * to a single column in placement order. Unless locked,
- * browsers can drag panels to rearrange them; spans stay with
- * their panel and the arrangement persists per browser
- * (see {@link PageGroup}).
+ * <p>Rows and columns are zero-based and only set each panel's
+ * <em>home</em> position and width. The space itself is
+ * freeform: every panel also has an x/y pixel offset from home
+ * ({@link #offset(Page, int, int)}), and unless locked,
+ * browsers drag panels anywhere — no cells, no swapping, other
+ * panels do not move. Dragging snaps to neighbouring panel
+ * edges plus the constant {@link #GAP_PX} gap, auto-scrolls
+ * near the viewport edges, and the offsets persist per browser
+ * (see {@link PageGroup}); Reset returns to the code layout.
+ * Children added without {@link #place} flow row-major. On
+ * narrow screens panels stack in placement order and offsets
+ * are ignored.
  */
 public class PanelPageGroup extends PageGroup {
 
-    /** Where one child sits in the grid. */
+    /** Constant gap (px) between neighbouring panels; drag
+     *  snapping aligns to neighbour edges plus this gap. */
+    public static final int GAP_PX = 18;
+
+    /** Where one child sits: home grid cell + freeform offset. */
     public static final class Placement {
         private final String pageId;
         private final int row;
         private final int column;
         private final int rowSpan;
         private final int columnSpan;
+        private final int x;
+        private final int y;
 
         Placement(String pageId, int row, int column,
                   int rowSpan, int columnSpan) {
+            this(pageId, row, column, rowSpan, columnSpan, 0, 0);
+        }
+
+        Placement(String pageId, int row, int column,
+                  int rowSpan, int columnSpan, int x, int y) {
             this.pageId = pageId;
             this.row = row;
             this.column = column;
             this.rowSpan = rowSpan;
             this.columnSpan = columnSpan;
+            this.x = x;
+            this.y = y;
         }
 
         public String pageId() {
@@ -66,6 +84,16 @@ public class PanelPageGroup extends PageGroup {
 
         public int columnSpan() {
             return columnSpan;
+        }
+
+        /** Freeform x offset (px) from the home position. */
+        public int x() {
+            return x;
+        }
+
+        /** Freeform y offset (px) from the home position. */
+        public int y() {
+            return y;
         }
     }
 
@@ -127,8 +155,32 @@ public class PanelPageGroup extends PageGroup {
             super.add(child);
         }
         synchronized (placements) {
+            Placement old = placements.get(child.id());
             placements.put(child.id(), new Placement(
-                    child.id(), row, column, rowSpan, columnSpan));
+                    child.id(), row, column, rowSpan, columnSpan,
+                    old == null ? 0 : old.x, old == null ? 0 : old.y));
+        }
+        return this;
+    }
+
+    /**
+     * Sets a child's freeform x/y pixel offset from its home
+     * position (adding it first if needed). This is the code
+     * layout browsers start from; dragging updates the offset
+     * per browser without touching this. Fluent.
+     */
+    public PanelPageGroup offset(Page child, int x, int y) {
+        if (child == null) {
+            throw new IllegalArgumentException("null child page");
+        }
+        if (!hasChild(child.id())) {
+            add(child);
+        }
+        synchronized (placements) {
+            Placement old = placements.get(child.id());
+            placements.put(child.id(), new Placement(child.id(),
+                    old.row, old.column, old.rowSpan, old.columnSpan,
+                    x, y));
         }
         return this;
     }
@@ -175,6 +227,11 @@ public class PanelPageGroup extends PageGroup {
     }
 
     @Override
+    protected String layoutExtraJson() {
+        return "\"gap\":" + GAP_PX + ",\"freeform\":true";
+    }
+
+    @Override
     protected String childLayoutJson(Page child) {
         Placement placement = placementOf(child.id());
         if (placement == null) {
@@ -183,7 +240,9 @@ public class PanelPageGroup extends PageGroup {
         return "\"row\":" + placement.row
                 + ",\"column\":" + placement.column
                 + ",\"rowSpan\":" + placement.rowSpan
-                + ",\"columnSpan\":" + placement.columnSpan;
+                + ",\"columnSpan\":" + placement.columnSpan
+                + ",\"x\":" + placement.x
+                + ",\"y\":" + placement.y;
     }
 
     @Override
