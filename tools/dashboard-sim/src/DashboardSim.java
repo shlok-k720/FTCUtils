@@ -6,6 +6,9 @@ import com.rmsftc.utils.logger.Logger;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -199,6 +202,9 @@ public final class DashboardSim {
                 Logger.warn("Shooter", "rpm droop under load: "
                         + Math.round(rpm) + " vs target " + Math.round(targetRpm));
             }
+            if (tick % 20 == 0) {
+                appendSimLog(logDir, tick, rpm);
+            }
             Thread.sleep(100);
         }
     }
@@ -214,29 +220,100 @@ public final class DashboardSim {
                 "a very long log line that should wrap inside the logcat panel instead of pushing the page sideways on narrow screens");
     }
 
+    private static String stamp(long epochMs) {
+        return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+                .format(new Date(epochMs));
+    }
+
+    /** One LogFormat-shaped line: stamp [LEVEL] [TYPE] caption: data. */
+    private static String logLine(long epochMs, String level, String type,
+                                  String caption, String data) {
+        return stamp(epochMs) + " [" + level + "] [" + type + "] "
+                + caption + ": " + data + "\n";
+    }
+
+    private static final String[] SIM_TYPES =
+            {"UTILITY", "CMD2", "FTC", "VISION", "SHOOTER", "DRIVE"};
+
+    private static String simLines(long baseMs, int lines, String caption) {
+        StringBuilder out = new StringBuilder();
+        out.append("# FTCUtils log session\n");
+        out.append("# OpMode: ").append(caption).append("\n");
+        for (int i = 0; i < lines; i++) {
+            String level = i % 97 == 50 ? "ERROR"
+                    : i % 23 == 11 ? "WARN"
+                    : i % 7 == 3 ? "DEBUG" : "INFO";
+            String type = SIM_TYPES[i % SIM_TYPES.length];
+            out.append(logLine(baseMs + i * 137L, level, type, caption,
+                    "line " + i + " rpm=" + (3000 + (i * 37) % 400)
+                            + " pose=(" + (i % 72) + ".5, " + (i % 60)
+                            + ".25) loop=" + (5 + i % 4) + ".2ms"));
+            if (i == lines / 2) {
+                // A stack trace: continuation lines carry no prefix,
+                // the viewer must keep them with their ERROR line.
+                out.append(logLine(baseMs + i * 137L + 5, "ERROR", "FTC",
+                        "Intake", "motor current spike 4.9 A (simulated)"));
+                out.append("java.lang.IllegalStateException: simulated fault\n");
+                out.append("\tat com.rmsftc.chimera.Intake.loop(Intake.java:87)\n");
+                out.append("\tat com.rmsftc.chimera.Robot.update(Robot.java:142)\n");
+            }
+        }
+        return out.toString();
+    }
+
+    /** Appends to the teleop log while the sim runs (Follow tail). */
+    private static void appendSimLog(File logDir, int tick, double rpm) {
+        File file = new File(logDir, "match-2026-12-17-teleop.log");
+        try {
+            FileWriter writer = new FileWriter(file, true);
+            try {
+                String level = tick % 200 == 0 ? "WARN" : "INFO";
+                writer.write(logLine(System.currentTimeMillis(), level,
+                        "SHOOTER", "Sim",
+                        "live tick " + tick + " rpm=" + Math.round(rpm)));
+            } finally {
+                writer.close();
+            }
+        } catch (IOException ignored) {
+            // Sim only; a failed append just means nothing to follow.
+        }
+    }
+
     private static File makeLogFiles() throws IOException {
         File dir = new File(System.getProperty("java.io.tmpdir"),
                 "utildashboard-sim-logs");
         dir.mkdirs();
+        long base = System.currentTimeMillis() - 3600_000L;
+        // name -> contents. The sweep file is deliberately larger
+        // than one 256 KB viewer chunk so tail + load-earlier show.
         String[][] files = {
-                {"match-2026-12-17-teleop.log", "412"},
-                {"match-2026-12-17-auto-garden-solo.log", "96"},
-                {"shooter-characterization-sweep.log", "2048"},
-                {"values.csv", "64"},
-                {"a-very-long-log-file-name-from-a-full-match-session.log", "1536"},
-                {"empty.log", "0"},
+                {"match-2026-12-17-teleop.log",
+                        simLines(base, 412, "Main TeleOp")},
+                {"match-2026-12-17-auto-garden-solo.log",
+                        simLines(base, 96, "Garden Solo")},
+                {"shooter-characterization-sweep.log",
+                        simLines(base, 12000, "Shooter Characterization")},
+                {"a-very-long-log-file-name-from-a-full-match-session.log",
+                        simLines(base, 1536, "Full Session")},
+                {"empty.log", ""},
         };
         for (String[] spec : files) {
-            File file = new File(dir, spec[0]);
-            int lines = Integer.parseInt(spec[1]);
-            FileWriter writer = new FileWriter(file);
+            FileWriter writer = new FileWriter(new File(dir, spec[0]));
             try {
-                for (int i = 0; i < lines; i++) {
-                    writer.write("2026-12-17T18:00:00 INFO Sim line " + i + "\n");
-                }
+                writer.write(spec[1]);
             } finally {
                 writer.close();
             }
+        }
+        FileWriter csv = new FileWriter(new File(dir, "values.csv"));
+        try {
+            csv.write("timestamp_ms,name,value\n");
+            for (int i = 0; i < 64; i++) {
+                csv.write((base + i * 1000L) + ",shooter_rpm,"
+                        + (3000 + (i * 53) % 300) + "\n");
+            }
+        } finally {
+            csv.close();
         }
         return dir;
     }

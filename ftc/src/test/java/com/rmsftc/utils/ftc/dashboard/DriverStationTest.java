@@ -359,4 +359,26 @@ class DriverStationTest {
         assertTrue(js.contains("action !== 'stop'"));
         assertTrue(DashboardAssets.css().contains(".ds-panel"));
     }
+
+    @Test
+    void webUiHasOpModeDropdownsAndLogViewer() {
+        String js = DashboardAssets.js();
+        // OpModes bucket by flavor into Auto/TeleOp/Utility dropdowns.
+        assertTrue(js.contains("opBucket"), "bucketing present");
+        assertTrue(js.contains("'Auto'") && js.contains("'TeleOp'")
+                && js.contains("'Utility'"), "three dropdowns");
+        assertTrue(js.contains("data-op-group"), "collapsible headers");
+        assertTrue(js.contains("aria-expanded"), "dropdown a11y state");
+        assertTrue(DashboardAssets.css().contains(".op-group-head"));
+        // Search still spans groups; init/start wiring unchanged.
+        assertTrue(js.contains("data-init") && js.contains("data-start"));
+        // Log viewer: view route, follow, level/type filters, earlier.
+        assertTrue(js.contains("/api/page/logger/view?"), "view endpoint");
+        assertTrue(js.contains("openLogViewer"), "viewer opens in page");
+        assertTrue(js.contains("Follow tail"), "live follow control");
+        assertTrue(js.contains("log-viewer-level"), "level filter");
+        assertTrue(js.contains("log-viewer-type"), "type filter");
+        assertTrue(js.contains("Load earlier lines"), "load earlier");
+        assertTrue(js.contains("data-view"), "view buttons on file rows");
+    }
 }

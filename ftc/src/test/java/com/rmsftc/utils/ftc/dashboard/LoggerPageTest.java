@@ -37,6 +37,25 @@ class LoggerPageTest {
                 Collections.<String, String>emptyMap(), "");
     }
 
+    private static Request viewRequest(String name, String... params) {
+        Map<String, String> query = new HashMap<>();
+        query.put("name", name);
+        for (int i = 0; i + 1 < params.length; i += 2) {
+            query.put(params[i], params[i + 1]);
+        }
+        return new Request("GET", "/view", query,
+                Collections.<String, String>emptyMap(), "");
+    }
+
+    private static String numberedLog(int lines) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines; i++) {
+            sb.append("2026-12-17 18:00:00.000 [INFO] [UTILITY] Sim: line ")
+                    .append(i).append('\n');
+        }
+        return sb.toString();
+    }
+
     @Test
     void listsOnlyFilesDirectlyInsideDirectory(@TempDir File dir)
             throws Exception {
@@ -158,5 +177,113 @@ class LoggerPageTest {
     void unknownRouteIs404(@TempDir File dir) {
         LoggerPage page = new LoggerPage(dir);
         assertEquals(404, page.onApi(request("GET", "/bogus")).status());
+    }
+
+    @Test
+    void viewReturnsWholeSmallFile(@TempDir File dir) throws Exception {
+        Files.write(new File(dir, "match.log").toPath(),
+                numberedLog(3).getBytes(StandardCharsets.UTF_8));
+        LoggerPage page = new LoggerPage(dir);
+
+        Response view = page.onApi(viewRequest("match.log"));
+        assertEquals(200, view.status());
+        assertTrue(view.body().contains("\"start\":0"), view.body());
+        assertTrue(view.body().contains("\"eof\":true"), view.body());
+        assertTrue(view.body().contains("line 0"), view.body());
+        assertTrue(view.body().contains("line 2"), view.body());
+
+        // The view/<file> path form works too; missing files 404.
+        assertEquals(200, page.onApi(request("GET", "/view/match.log")).status());
+        assertEquals(404, page.onApi(viewRequest("nope.log")).status());
+        // View is read-only: POST is not a route.
+        assertEquals(404, page.onApi(request("POST", "/view", "match.log")).status());
+    }
+
+    @Test
+    void viewTailIsCappedAndLineAligned(@TempDir File dir) throws Exception {
+        String content = numberedLog(20000); // ~1.1 MB
+        Files.write(new File(dir, "big.log").toPath(),
+                content.getBytes(StandardCharsets.UTF_8));
+        LoggerPage page = new LoggerPage(dir);
+
+        Response view = page.onApi(viewRequest("big.log"));
+        assertEquals(200, view.status());
+        // Tail only: newest line present, oldest absent, start > 0.
+        assertTrue(view.body().contains("line 19999"), "tail has newest");
+        assertFalse(view.body().contains("line 0\\n"), "tail drops oldest");
+        assertFalse(view.body().contains("\"start\":0"), view.body());
+        assertTrue(view.body().contains("\"eof\":true"), view.body());
+        // Chunk cap: an oversized limit is clamped, not honored.
+        Response capped = page.onApi(viewRequest("big.log",
+                "limit", "999999999"));
+        assertTrue(capped.body().length()
+                        < LoggerPage.MAX_VIEW_BYTES + 65536,
+                "chunk capped, got " + capped.body().length());
+        // Line alignment: text starts at a line start, not mid-line.
+        int textAt = capped.body().indexOf("\"text\":\"");
+        assertTrue(capped.body().substring(textAt)
+                .startsWith("\"text\":\"2026-12-17"), capped.body()
+                .substring(textAt, Math.min(textAt + 80, capped.body().length())));
+    }
+
+    @Test
+    void viewOffsetFollowsAndBeforeLoadsEarlier(@TempDir File dir)
+            throws Exception {
+        String content = numberedLog(100);
+        File log = new File(dir, "match.log");
+        Files.write(log.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        LoggerPage page = new LoggerPage(dir);
+        long size = log.length();
+
+        // Forward from a byte offset (follow): exact bytes, eof at end.
+        int mid = content.indexOf("line 50");
+        int lineStart = content.lastIndexOf('\n', mid) + 1;
+        Response fwd = page.onApi(viewRequest("match.log",
+                "offset", String.valueOf(lineStart)));
+        assertEquals(200, fwd.status());
+        assertTrue(fwd.body().contains("line 50"), fwd.body());
+        assertTrue(fwd.body().contains("\"end\":" + size), fwd.body());
+        assertTrue(fwd.body().contains("\"reset\":false"), fwd.body());
+
+        // Nothing new yet: empty text, still eof, no reset.
+        Response idle = page.onApi(viewRequest("match.log",
+                "offset", String.valueOf(size)));
+        assertTrue(idle.body().contains("\"text\":\"\""), idle.body());
+        assertTrue(idle.body().contains("\"reset\":false"), idle.body());
+
+        // Offset past the end = rotated/truncated: reset signalled.
+        Response reset = page.onApi(viewRequest("match.log",
+                "offset", String.valueOf(size + 1000)));
+        assertTrue(reset.body().contains("\"reset\":true"), reset.body());
+
+        // Backward chunk ending at an offset (load earlier).
+        Response back = page.onApi(viewRequest("match.log",
+                "before", String.valueOf(lineStart), "limit", "400"));
+        assertEquals(200, back.status());
+        assertTrue(back.body().contains("line 49"), back.body());
+        assertFalse(back.body().contains("line 50"), back.body());
+        assertTrue(back.body().contains("\"end\":" + lineStart), back.body());
+    }
+
+    @Test
+    void viewRejectsTraversalAndBadParams(@TempDir File dir)
+            throws Exception {
+        Files.write(new File(dir, "x.log").toPath(),
+                numberedLog(5).getBytes(StandardCharsets.UTF_8));
+        LoggerPage page = new LoggerPage(dir);
+        assertEquals(404, page.onApi(viewRequest("../x.log")).status());
+        assertEquals(404, page.onApi(
+                request("GET", "/view/x.log/extra")).status());
+        // Garbage range params fall back instead of failing.
+        Response view = page.onApi(viewRequest("x.log",
+                "offset", "banana", "limit", "-5"));
+        assertEquals(200, view.status());
+        assertTrue(view.body().contains("line 0"), view.body());
+        // Empty file views as empty text at eof.
+        Files.write(new File(dir, "empty.log").toPath(), new byte[0]);
+        Response empty = page.onApi(viewRequest("empty.log"));
+        assertEquals(200, empty.status());
+        assertTrue(empty.body().contains("\"text\":\"\""), empty.body());
+        assertTrue(empty.body().contains("\"eof\":true"), empty.body());
     }
 }

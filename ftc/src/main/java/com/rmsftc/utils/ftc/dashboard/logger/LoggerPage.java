@@ -8,6 +8,7 @@ import com.rmsftc.utils.logger.FileLogSystem;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -15,7 +16,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Download (and delete) log files from the browser — the
+ * View, download, and delete log files from the browser — the
  * UtilDashboard replacement for the old standalone
  * {@code LogDownloadServer}, which needed its own port and HTTP
  * stack. Add it to the dashboard and the files are one click away
@@ -49,9 +50,30 @@ import java.util.Objects;
  *   <li>{@code POST /api/page/logger/delete?name=<file>} — deletes the file and
  *       answers with the fresh list (name may also be a JSON
  *       {@code {"name":...}} body)</li>
+ *   <li>{@code GET /api/page/logger/view?name=<file>} — one chunk of the
+ *       file's text for the in-page viewer, as
+ *       {@code {"name":...,"size":...,"modified":...,"start":...,
+ *       "end":...,"eof":...,"reset":...,"text":...}} where
+ *       {@code start}/{@code end} are byte offsets. With no range
+ *       params it returns the <em>tail</em> (last
+ *       {@value #DEFAULT_VIEW_BYTES} bytes, aligned to a line start) so
+ *       opening a huge log is cheap; {@code offset=<byte>} reads
+ *       forward from there (live follow / paging),
+ *       {@code before=<byte>} reads the chunk ending there (load
+ *       earlier), and {@code limit=<bytes>} sizes the chunk (capped at
+ *       {@value #MAX_VIEW_BYTES}). {@code reset} is true when
+ *       {@code offset} is past the current end — the file was rotated
+ *       or truncated under the viewer, which should start over from
+ *       the tail.</li>
  * </ul>
  */
 public class LoggerPage extends Page {
+
+    /** Bytes of tail returned by a bare {@code view} request. */
+    public static final int DEFAULT_VIEW_BYTES = 256 * 1024;
+
+    /** Hard cap on one {@code view} chunk, however large the limit asked. */
+    public static final int MAX_VIEW_BYTES = 512 * 1024;
 
     private final File directory;
 
@@ -84,7 +106,7 @@ public class LoggerPage extends Page {
 
     @Override
     public String description() {
-        return "Download and delete log files from the robot.";
+        return "View, download, and delete log files from the robot.";
     }
 
     @Override
@@ -100,6 +122,10 @@ public class LoggerPage extends Page {
         }
         if ("download".equals(route)) {
             return download(nameOf(request));
+        }
+        if ("view".equals(route)
+                && "GET".equalsIgnoreCase(request.method())) {
+            return view(request);
         }
         if ("delete".equals(route)
                 && "POST".equalsIgnoreCase(request.method())) {
@@ -182,6 +208,136 @@ public class LoggerPage extends Page {
         }
     }
 
+    /**
+     * One chunk of a log file for the in-page viewer. Never returns
+     * more than {@link #MAX_VIEW_BYTES} bytes, so a multi-megabyte
+     * session log cannot blow up the robot or the browser tab; the
+     * viewer pages/follows with {@code offset}/{@code before}.
+     */
+    private Response view(Request request) {
+        File file = resolveFile(nameOf(request));
+        if (file == null || !file.isFile()) {
+            return Response.notFound();
+        }
+        long limit = clampLimit(parseLong(request.param("limit"),
+                DEFAULT_VIEW_BYTES));
+        long size = file.length();
+        long start;
+        long end;
+        boolean reset = false;
+        String offsetParam = request.param("offset");
+        String beforeParam = request.param("before");
+        if (offsetParam != null) {
+            // Forward read (follow): from offset, up to limit bytes.
+            start = Math.max(0, parseLong(offsetParam, 0));
+            if (start > size) {
+                // Rotated/truncated under the viewer.
+                reset = true;
+                start = size;
+            }
+            end = Math.min(size, start + limit);
+        } else if (beforeParam != null) {
+            // Backward read (load earlier): chunk ending at before,
+            // starting at a line boundary when one is in reach.
+            end = Math.max(0, Math.min(size, parseLong(beforeParam, size)));
+            start = Math.max(0, end - limit);
+        } else {
+            // Bare view: the tail, so the newest lines show first.
+            end = size;
+            start = Math.max(0, size - limit);
+        }
+        byte[] bytes;
+        try {
+            bytes = readRange(file, start, end);
+        } catch (IOException e) {
+            return Response.error(500,
+                    "Could not read " + file.getName());
+        }
+        // The file may have grown/shrunk between length() and the
+        // read; report the offsets actually served.
+        end = start + bytes.length;
+        int skip = 0;
+        if (start > 0 && offsetParam == null) {
+            // Tail/backward chunk began mid-line (or mid-UTF-8
+            // sequence): drop through the first newline so the
+            // viewer never shows a torn first line. Forward reads
+            // must stay byte-exact for follow concatenation.
+            while (skip < bytes.length && bytes[skip] != '\n') {
+                skip++;
+            }
+            if (skip < bytes.length) {
+                skip++; // past the newline itself
+            } else {
+                skip = 0; // one giant line: show it rather than nothing
+            }
+            start += skip;
+        }
+        String text = new String(bytes, skip, bytes.length - skip,
+                StandardCharsets.UTF_8);
+        // Binary junk / NULs render as replacement chars / controls
+        // in the browser; normalize NUL so JSON and the DOM stay sane.
+        if (text.indexOf('\0') >= 0) {
+            text = text.replace('\0', '\uFFFD');
+        }
+        String json = "{\"name\":" + quoted(file.getName())
+                + ",\"size\":" + size
+                + ",\"modified\":" + file.lastModified()
+                + ",\"start\":" + start
+                + ",\"end\":" + end
+                + ",\"eof\":" + (end >= size)
+                + ",\"reset\":" + reset
+                + ",\"text\":" + quoted(text)
+                + "}";
+        return Response.json(json);
+    }
+
+    private static byte[] readRange(File file, long start, long end)
+            throws IOException {
+        int length = (int) Math.max(0, end - start);
+        byte[] bytes = new byte[length];
+        if (length == 0) {
+            return bytes;
+        }
+        RandomAccessFile raf = new RandomAccessFile(file, "r");
+        try {
+            raf.seek(start);
+            int read = 0;
+            while (read < length) {
+                int n = raf.read(bytes, read, length - read);
+                if (n < 0) {
+                    break; // shrank under us; serve what we got
+                }
+                read += n;
+            }
+            if (read < length) {
+                byte[] trimmed = new byte[read];
+                System.arraycopy(bytes, 0, trimmed, 0, read);
+                return trimmed;
+            }
+            return bytes;
+        } finally {
+            raf.close();
+        }
+    }
+
+    private static long clampLimit(long limit) {
+        if (limit <= 0) {
+            return DEFAULT_VIEW_BYTES;
+        }
+        return Math.min(limit, MAX_VIEW_BYTES);
+    }
+
+    private static long parseLong(String value, long fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
     private Response download(String name) {
         File file = resolveFile(name);
         if (file == null || !file.isFile()) {
@@ -215,7 +371,8 @@ public class LoggerPage extends Page {
         }
         String[] rest = restSegments(request.path() == null ? "" : request.path());
         if (rest.length == 2 && ("download".equalsIgnoreCase(rest[0])
-                || "delete".equalsIgnoreCase(rest[0]))) {
+                || "delete".equalsIgnoreCase(rest[0])
+                || "view".equalsIgnoreCase(rest[0]))) {
             return rest[1];
         }
         String body = request.body();
@@ -262,11 +419,13 @@ public class LoggerPage extends Page {
         }
         String action = rest[0].toLowerCase(Locale.ROOT);
         boolean known = "data".equals(action) || "list".equals(action)
-                || "download".equals(action) || "delete".equals(action);
+                || "download".equals(action) || "delete".equals(action)
+                || "view".equals(action);
         if (!known) {
             return action; // caller 404s
         }
-        int max = ("download".equals(action) || "delete".equals(action)) ? 2 : 1;
+        int max = ("download".equals(action) || "delete".equals(action)
+                || "view".equals(action)) ? 2 : 1;
         return rest.length <= max ? action : "bogus";
     }
 
