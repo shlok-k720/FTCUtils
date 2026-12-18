@@ -2,19 +2,16 @@ package com.rmsftc.utils.ftc;
 
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils;
 import com.rmsftc.utils.ftc.daemons.Daemon;
+import com.rmsftc.utils.ftc.daemons.DaemonContext;
+import com.rmsftc.utils.ftc.daemons.Daemons;
 import com.rmsftc.utils.ftc.daemons.FTCDaemon;
 import com.rmsftc.utils.logger.Logger;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import dev.frozenmilk.sinister.Scanner;
 import dev.frozenmilk.sinister.targeting.NarrowSearch;
@@ -23,66 +20,131 @@ import dev.frozenmilk.util.graph.Graph;
 import dev.frozenmilk.util.graph.rule.AdjacencyRule;
 
 /**
- * Registry of {@link FTCDaemon} methods found by the Sloth scanner.
+ * The old scanned-daemon registry.
  *
- * <p>Ordering: {@link #unmodifiable()} returns daemons in scan order
- * (Sloth scan order × {@code Class.getDeclaredMethods()} order), which is
- * unspecified and can change between runs — there is no priority API.
- * Consumers that need a deterministic order (e.g. FTChimera's Robot) must
- * sort by name themselves. Registration is not deduplicated: scanning a
- * class twice registers its daemons twice.
+ * @deprecated Daemons are no longer scanned from {@link FTCDaemon}
+ * annotations and are no longer ticked by manual iteration. Register with
+ * {@link Daemons#register(Daemon)} and let {@link Daemons#start()} own the
+ * ticking thread. This shim remains one release so old code compiles:
+ * {@link #unmodifiable()} snapshots the currently registered daemons, and
+ * calling {@code execute()} on them is a guarded no-op (the daemon thread
+ * ticks them; manual iteration would double-tick). The scanner
+ * ({@link DaemonFinder}) registers nothing and only warns about
+ * {@code @FTCDaemon} methods it sees.
  */
+@Deprecated
 public final class DaemonManager {
-    static final List<RegisteredDaemon> daemons = new ArrayList<>();
-    static final Map<ClassLoader, List<RegisteredDaemon>> byLoader = new HashMap<>();
+    private static final AtomicBoolean WARNED_MANUAL_EXECUTE = new AtomicBoolean();
 
+    private DaemonManager() {
+    }
+
+    /**
+     * Snapshot of the daemons currently registered with {@link Daemons}.
+     * Ids are regenerated per snapshot; do not store them.
+     */
     public static List<RegisteredDaemon> unmodifiable() {
-        return Collections.unmodifiableList(daemons);
+        List<RegisteredDaemon> snapshot = new ArrayList<>();
+        for (Daemon daemon : Daemons.registered()) {
+            snapshot.add(new RegisteredDaemon(daemon.name(), daemon));
+        }
+        return Collections.unmodifiableList(snapshot);
     }
 
     public static RegisteredDaemon getDaemon(String id) {
-        return daemons.stream()
-                .filter(daemon -> daemon.id.equals(id))
-                .findFirst()
-                .orElse(null);
+        for (RegisteredDaemon daemon : unmodifiable()) {
+            if (daemon.id.equals(id)) {
+                return daemon;
+            }
+        }
+        return null;
     }
-
-
 
     public static class RegisteredDaemon {
         public final String name;
         public final String id;
         public final Daemon daemon;
-        public RegisteredDaemon(String name, Method method) {
+
+        public RegisteredDaemon(String name, Daemon realDaemon) {
             this.name = name;
             this.id = nanoId();
-            this.daemon = () -> {
-                try {
-                    method.invoke(null);
-                } catch (IllegalAccessException | InvocationTargetException e) {
-                    // Name the daemon: a bare wrapped stack trace does
-                    // not say which of the registered daemons died.
-                    Throwable cause = e instanceof InvocationTargetException
-                            && e.getCause() != null ? e.getCause() : e;
-                    Logger.error("com.rmsftc.utils: Daemon",
-                            "daemon '" + name + "' (" + method.getDeclaringClass().getName()
-                                    + "." + method.getName() + ") threw", cause);
-                    throw new RuntimeException(e);
+            this.daemon = new Daemon() {
+                @Override public void tick(DaemonContext context) {
+                    if (Daemons.isRunning()) {
+                        warnManual();
+                        return;
+                    }
+                    realDaemon.tick(context);
+                }
+
+                @Override @Deprecated public void execute() {
+                    // Guarded no-op: Daemons' thread ticks registered
+                    // daemons. The old pattern — iterating this registry in
+                    // the OpMode loop and calling execute() — would
+                    // double-tick every daemon.
+                    warnManual();
+                }
+
+                @Override public String name() {
+                    return name;
                 }
             };
         }
 
+        /**
+         * @deprecated The reflective registration path is gone; this wraps
+         * the method as a daemon but registers nothing. Use
+         * {@link Daemons#register(String, java.util.function.Consumer)}.
+         */
+        @Deprecated
+        public RegisteredDaemon(String name, Method method) {
+            this(name, new Daemon() {
+                @Override public void tick(DaemonContext context) {
+                    try {
+                        method.setAccessible(true);
+                        method.invoke(null);
+                    } catch (ReflectiveOperationException e) {
+                        Logger.error("com.rmsftc.utils: Daemon",
+                                "daemon '" + name + "' (" + method.getDeclaringClass().getName()
+                                        + "." + method.getName() + ") threw",
+                                e.getCause() != null ? e.getCause() : e);
+                        throw new RuntimeException(e);
+                    }
+                }
+
+                @Override public String name() {
+                    return name;
+                }
+            });
+        }
+
+        private static void warnManual() {
+            if (WARNED_MANUAL_EXECUTE.compareAndSet(false, true)) {
+                Logger.warn("com.rmsftc.utils: DaemonManager",
+                        "manual daemon iteration (DaemonManager/unmodifiable/execute) is "
+                                + "deprecated and does not tick anything; Daemons.start() "
+                                + "owns ticking on its background thread");
+            }
+        }
+
         private static String nanoId() {
-            return com.aventrix.jnanoid.jnanoid.NanoIdUtils.randomNanoId(
-                    NanoIdUtils.DEFAULT_NUMBER_GENERATOR, NanoIdUtils.DEFAULT_ALPHABET, 6
-            );
+            return NanoIdUtils.randomNanoId(
+                    NanoIdUtils.DEFAULT_NUMBER_GENERATOR, NanoIdUtils.DEFAULT_ALPHABET, 6);
         }
     }
 
-
+    /**
+     * The old Sinister scanner. It registers nothing now; it only warns
+     * about {@code @FTCDaemon} methods so unmigrated code is visible in
+     * logs instead of silently never running.
+     *
+     * @deprecated Annotation scanning is removed; see {@link Daemons}.
+     */
+    @Deprecated
     public static class DaemonFinder implements Scanner {
         public static final DaemonFinder INSTANCE = new DaemonFinder();
         private final SearchTarget searchTarget = new NarrowSearch();
+
         @Override
         public AdjacencyRule<Scanner, Graph<Scanner>> getLoadAdjacencyRule() {
             return Scanner.INDEPENDENT();
@@ -100,62 +162,28 @@ public final class DaemonManager {
 
         @Override
         public void scan(ClassLoader classLoader, Class<?> aClass) {
-            List<Method> methods = Arrays.stream(aClass.getDeclaredMethods())
-                    .filter(m -> m.isAnnotationPresent(FTCDaemon.class))
-                    .collect(Collectors.toList());
-            for (Method factory : methods) {
-                // Log before throwing: scanner failures are easy to
-                // miss, and a rejected daemon otherwise just never runs.
-                if (!Modifier.isStatic(factory.getModifiers()))
-                    throw reject(aClass, factory, "is not static");
-                if (factory.getParameterCount() != 0)
-                    throw reject(aClass, factory,
-                            "has " + factory.getParameterCount() + " parameters instead of 0");
-                Class<?> returnType = factory.getReturnType();
-                if (returnType != Void.TYPE && returnType != Void.class)
-                    throw reject(aClass, factory,
-                            "returns " + returnType.getCanonicalName() + " instead of void");
-                factory.setAccessible(true);
-                FTCDaemon annotation = factory.getAnnotation(FTCDaemon.class);
-                String name;
-                if (!annotation.name().isEmpty()) {
-                    name = annotation.name();
-                } else {
-                    name = factory.getName();
+            try {
+                for (Method method : aClass.getDeclaredMethods()) {
+                    if (method.isAnnotationPresent(FTCDaemon.class)) {
+                        Logger.warn("com.rmsftc.utils: DaemonManager",
+                                "@FTCDaemon on " + aClass.getCanonicalName() + "."
+                                        + method.getName() + " is ignored: annotation "
+                                        + "scanning was removed. Register explicitly with "
+                                        + "Daemons.register(...) and Daemons.start().");
+                    }
                 }
-                RegisteredDaemon registered = new RegisteredDaemon(name, factory);
-                byLoader.computeIfAbsent(classLoader, (unused) -> new ArrayList<>()).add(registered);
-                daemons.add(registered);
-                Logger.info("com.rmsftc.utils: Daemon",
-                        "registered daemon '" + name + "' ("
-                                + aClass.getCanonicalName() + "." + factory.getName() + ")");
+            } catch (Throwable ignored) {
+                // Scanning must never break class loading; a class whose
+                // methods cannot be inspected simply gets no warning.
             }
-        }
-
-        private static IllegalArgumentException reject(
-                Class<?> aClass, Method factory, String problem) {
-            String message = String.format(
-                    "Method %s.%s is annotated with @FTCDaemon, but %s.",
-                    aClass.getCanonicalName(), factory.getName(), problem);
-            Logger.error("com.rmsftc.utils: Daemon", message);
-            return new IllegalArgumentException(message);
         }
 
         @Override
         public void unload(ClassLoader classLoader, Class<?> aClass) {
-
         }
-
 
         @Override
         public void beforeUnload(ClassLoader loader) {
-            List<RegisteredDaemon> registeredDaemons = byLoader.get(loader);
-            if (registeredDaemons != null) {
-                daemons.removeAll(registeredDaemons);
-                byLoader.remove(loader);
-                Logger.debug("com.rmsftc.utils: Daemon",
-                        () -> "unloaded " + registeredDaemons.size() + " daemon(s)");
-            }
         }
     }
 }

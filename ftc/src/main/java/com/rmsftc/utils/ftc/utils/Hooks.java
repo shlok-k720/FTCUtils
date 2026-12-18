@@ -2,6 +2,8 @@ package com.rmsftc.utils.ftc.utils;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerImpl;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerNotifier;
+import com.rmsftc.utils.ftc.daemons.Daemons;
 import com.rmsftc.utils.logger.Logger;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -13,11 +15,34 @@ public class Hooks {
 
     @SuppressWarnings("StaticFieldLeak")
     private static volatile OpModeManagerImpl opModeManager;
+    // Force-stop daemons when an OpMode stops, so a forgotten
+    // Daemons.stop() cannot leak the daemon thread across OpModes.
+    // Held strongly: OpModeManagerImpl keeps listeners weakly.
+    private static final OpModeManagerNotifier.Notifications opModeNotifications =
+            new OpModeManagerNotifier.Notifications() {
+                @Override public void onOpModePreInit(OpMode opMode) {
+                }
+
+                @Override public void onOpModePreStart(OpMode opMode) {
+                }
+
+                @Override public void onOpModePostStop(OpMode opMode) {
+                    if (Daemons.isRunning()) {
+                        Logger.info("com.rmsftc.utils: Hooks",
+                                "OpMode PostStop; force-stopping daemons");
+                        Daemons.stop();
+                    }
+                }
+            };
+
     private static final OnCreateEventLoop onCreateEventLoop = (context, eventLoop) ->
     {
         synchronized (serverLock) {
             stop();
             opModeManager = eventLoop.getOpModeManager();
+            if (opModeManager != null) {
+                opModeManager.registerListener(opModeNotifications);
+            }
             Storage.instance = new Storage(context);
             Logger.info("com.rmsftc.utils: Hooks", "event loop created; storage ready");
         }
@@ -34,7 +59,12 @@ public class Hooks {
     };
 
     private static void stop() {
-
+        // Destroy / event-loop recreation force-stops daemons too: their
+        // thread must not outlive the app or tick into a new event loop.
+        if (Daemons.isRunning()) {
+            Logger.info("com.rmsftc.utils: Hooks", "force-stopping daemons");
+            Daemons.stop();
+        }
     }
 
     /**
