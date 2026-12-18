@@ -79,7 +79,7 @@ public class MotorEx {
      * default {@link PowerCache}.
      */
     public MotorEx(DcMotorEx motor, LimiterConfig config) {
-        this(motor, Objects.requireNonNull(config, "config").limiter(), new PowerCache());
+        this(motor, Objects.requireNonNull(config, "config").limiter());
     }
 
     /** A motor with default limiting (unlimited rate, power in [-1, 1]) and caching. */
