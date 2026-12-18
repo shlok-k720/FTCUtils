@@ -124,7 +124,8 @@ public class LoggerPage extends Page {
             return download(nameOf(request));
         }
         if ("view".equals(route)
-                && "GET".equalsIgnoreCase(request.method())) {
+                && ("GET".equalsIgnoreCase(request.method())
+                        || "HEAD".equalsIgnoreCase(request.method()))) {
             return view(request);
         }
         if ("delete".equals(route)
@@ -157,9 +158,25 @@ public class LoggerPage extends Page {
                             : a.getName().compareTo(b.getName());
                 }
             });
+            File canonicalDir;
+            try {
+                canonicalDir = directory.getCanonicalFile();
+            } catch (IOException e) {
+                canonicalDir = null;
+            }
             boolean first = true;
             for (File file : files) {
                 if (!file.isFile()) {
+                    continue;
+                }
+                // Do not list what resolveFile would refuse to
+                // serve (symlinks escaping the directory).
+                try {
+                    if (canonicalDir == null || !canonicalDir.equals(
+                            file.getCanonicalFile().getParentFile())) {
+                        continue;
+                    }
+                } catch (IOException e) {
                     continue;
                 }
                 if (!first) {
@@ -188,10 +205,17 @@ public class LoggerPage extends Page {
         if (name == null) {
             return null;
         }
-        String decoded = name.trim(); // server already URL-decoded; decoding again deletes wrong file (%41.log -> A.log)
-        if (decoded.isEmpty() || decoded.indexOf('/') >= 0
+        // Exact name, no trimming and no second URL-decode:
+        // either could resolve to a different file than the one
+        // named (" a.log " -> a.log, %41.log -> A.log). A name
+        // merely containing ".." (a..b.log) is fine — separator
+        // rejection plus the canonical-parent check below is
+        // what actually prevents traversal.
+        String decoded = name;
+        if (decoded.isEmpty() || ".".equals(decoded)
+                || "..".equals(decoded)
+                || decoded.indexOf('/') >= 0
                 || decoded.indexOf('\\') >= 0
-                || decoded.contains("..")
                 || decoded.indexOf('\0') >= 0) {
             return null;
         }
@@ -386,27 +410,8 @@ public class LoggerPage extends Page {
         if (!trimmed.startsWith("{")) {
             return trimmed;
         }
-        int at = trimmed.indexOf("\"name\"");
-        if (at < 0) {
-            return null;
-        }
-        int colon = trimmed.indexOf(':', at + 6);
-        int open = colon < 0 ? -1 : trimmed.indexOf('"', colon);
-        if (open < 0) {
-            return null;
-        }
-        StringBuilder value = new StringBuilder();
-        for (int i = open + 1; i < trimmed.length(); i++) {
-            char c = trimmed.charAt(i);
-            if (c == '\\' && i + 1 < trimmed.length()) {
-                value.append(trimmed.charAt(++i));
-            } else if (c == '"') {
-                return value.length() == 0 ? null : value.toString();
-            } else {
-                value.append(c);
-            }
-        }
-        return null;
+        String jsonName = Json.getString(trimmed, "name", null);
+        return jsonName == null || jsonName.isEmpty() ? null : jsonName;
     }
 
     private static String route(Request request) {

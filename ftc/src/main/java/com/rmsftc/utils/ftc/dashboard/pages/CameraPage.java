@@ -137,6 +137,15 @@ public abstract class CameraPage extends Page {
         return streamContentType();
     }
 
+    /**
+     * Cleanup hook run after the stream writer finishes (or
+     * fails), for subclasses that opened something in
+     * {@link #prepareStream()} that {@link #writeStream} may
+     * not have consumed. Default: nothing.
+     */
+    protected void releaseStream() {
+    }
+
     /** Latest single JPEG frame, or {@code null} if none. */
     protected byte[] snapshotJpeg() {
         return null;
@@ -192,23 +201,42 @@ public abstract class CameraPage extends Page {
                     .header("Cache-Control", "no-store");
         }
         if ("stream".equals(route)) {
-            if (viewers.get() >= maxViewers) {
-                return Response.error(503,
-                        "too many camera viewers (max " + maxViewers + ")");
+            if ("HEAD".equalsIgnoreCase(request.method())) {
+                // Headers only: never prepare (for a proxy that
+                // would open an upstream connection nobody then
+                // reads or closes) and never take a viewer slot.
+                return Response.stream(streamContentType(), out -> {
+                }).header("Cache-Control", "no-store");
+            }
+            // Reserve the viewer slot atomically up front:
+            // checking here and incrementing later in the writer
+            // let concurrent requests all pass the cap.
+            while (true) {
+                int current = viewers.get();
+                if (current >= maxViewers) {
+                    return Response.error(503,
+                            "too many camera viewers (max "
+                                    + maxViewers + ")");
+                }
+                if (viewers.compareAndSet(current, current + 1)) break;
             }
             final String contentType;
             try {
                 contentType = prepareStream();
             } catch (IOException e) {
+                viewers.decrementAndGet();
                 return Response.error(503,
                         "camera stream unavailable: " + e.getMessage());
+            } catch (RuntimeException e) {
+                viewers.decrementAndGet();
+                throw e;
             }
             return Response.stream(contentType, out -> {
-                viewers.incrementAndGet();
                 try {
                     writeStream(out);
                 } finally {
                     viewers.decrementAndGet();
+                    releaseStream();
                 }
             }).header("Cache-Control", "no-store");
         }

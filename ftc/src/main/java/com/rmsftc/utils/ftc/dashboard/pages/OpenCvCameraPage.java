@@ -77,6 +77,15 @@ public class OpenCvCameraPage extends CameraPage {
     private final AtomicLong framesPushed = new AtomicLong();
     private final AtomicLong framesServed = new AtomicLong();
 
+    /**
+     * How long a stream may go without a new frame before it
+     * ends (the browser reconnects). Without this, a camera
+     * that stops producing frames pins the connection thread
+     * and viewer slot forever — a disconnect is only detected
+     * on a frame write, and no frame ever comes.
+     */
+    protected volatile long streamIdleTimeoutMs = 30000;
+
     /** Push-fed page: call {@link #pushFrame(byte[])} from your pipeline. */
     public OpenCvCameraPage() {
         this("opencv-camera", "OpenCV Camera", null);
@@ -193,6 +202,7 @@ public class OpenCvCameraPage extends CameraPage {
         long intervalMs = Math.max(16, 1000 / Math.max(1, fps));
         long sentSeq = -1;
         long nextSendMs = 0;
+        long lastNewFrameMs = System.currentTimeMillis();
         while (true) {
             pullFromSupplier();
             byte[] frame;
@@ -202,6 +212,15 @@ public class OpenCvCameraPage extends CameraPage {
                 seq = frameSeq;
             }
             long now = System.currentTimeMillis();
+            if (seq != sentSeq && frame != null) {
+                lastNewFrameMs = now;
+            }
+            if (now - lastNewFrameMs > streamIdleTimeoutMs) {
+                // No new frame for a while: end the stream so
+                // the viewer slot/thread are released and the
+                // browser's reconnect logic retries.
+                return;
+            }
             if (frame == null || seq == sentSeq || now < nextSendMs) {
                 // Nothing new to send yet (or pacing): poll again
                 // shortly. A disconnected client is detected on

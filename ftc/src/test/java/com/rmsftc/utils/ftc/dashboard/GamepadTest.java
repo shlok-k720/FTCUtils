@@ -201,6 +201,40 @@ class GamepadTest {
             }
             assertFalse(page.isInstalled());
             assertFalse(stopped.gamepad1 instanceof VirtualGamepad);
+            assertFalse(page.isControlEnabled(),
+                    "OpMode stop auto-releases control, not just "
+                            + "the install");
+
+            // Armed with no OpMode: installs into the first one
+            // that becomes active...
+            page.setControlEnabled(true);
+            OpMode next = fakeOpMode();
+            active.set(next);
+            deadline = System.currentTimeMillis() + 3000;
+            while (!page.isInstalled()
+                    && System.currentTimeMillis() < deadline) {
+                page.onApi(post("/input", "{\"pad\":1,\"a\":false}"));
+                Thread.sleep(100);
+            }
+            assertTrue(page.isInstalled());
+            assertSame(page.virtualGamepad1(), next.gamepad1);
+
+            // ...but does not follow into a replacement OpMode.
+            OpMode replacement = fakeOpMode();
+            active.set(replacement);
+            deadline = System.currentTimeMillis() + 3000;
+            while (page.isControlEnabled()
+                    && System.currentTimeMillis() < deadline) {
+                page.onApi(post("/input", "{\"pad\":1,\"a\":false}"));
+                Thread.sleep(100);
+            }
+            assertFalse(page.isControlEnabled(),
+                    "OpMode change auto-releases control");
+            assertFalse(page.isInstalled());
+            assertFalse(replacement.gamepad1 instanceof VirtualGamepad,
+                    "control must not follow into the next OpMode");
+            assertFalse(next.gamepad1 instanceof VirtualGamepad,
+                    "original pads restored on change");
         } finally {
             page.onDetach();
         }
@@ -221,5 +255,52 @@ class GamepadTest {
         assertTrue(js.contains("renderGamepad"), "gamepad renderer");
         assertTrue(js.contains("BROWSER CONTROL LIVE"), "live banner");
         assertTrue(js.contains("Enable browser control"), "opt-in");
+    }
+
+    @Test
+    void edgeDetectionTracksBrowserNotPhysical() {
+        VirtualGamepad virtual = new VirtualGamepad();
+        Gamepad physical = new Gamepad();
+
+        // Physical press must not leak an edge: browser A is up.
+        physical.a = true;
+        virtual.copy(physical);
+        assertFalse(virtual.a);
+        assertFalse(virtual.aWasPressed(),
+                "physical edge leaked through complete takeover");
+
+        // Browser press reports exactly one was-pressed edge.
+        virtual.setButton("a", true);
+        physical.a = false;
+        virtual.copy(physical);
+        assertTrue(virtual.a);
+        assertTrue(virtual.aWasPressed(), "browser press edge");
+        virtual.copy(physical);
+        assertFalse(virtual.aWasPressed(), "held: no repeat edge");
+
+        // Browser release reports was-released.
+        virtual.setButton("a", false);
+        virtual.copy(physical);
+        assertTrue(virtual.aWasReleased(), "browser release edge");
+
+        // Poll API refreshes scratch edge detection too.
+        Gamepad scratch = new Gamepad();
+        virtual.setButton("a", true);
+        virtual.applyTo(scratch);
+        assertTrue(scratch.aWasPressed());
+        virtual.applyTo(scratch);
+        assertFalse(scratch.aWasPressed(), "held: no repeat edge");
+
+        // Trigger-pressed respects the pad's own threshold.
+        virtual.setButton("a", false);
+        virtual.setTriggers(0.3, 0.3);
+        virtual.setTriggerThreshold(0.5f);
+        virtual.copy(physical);
+        assertFalse(virtual.left_trigger_pressed,
+                "0.3 under a 0.5 threshold is not pressed");
+        virtual.setTriggerThreshold(0.2f);
+        virtual.copy(physical);
+        assertTrue(virtual.left_trigger_pressed);
+        assertTrue(virtual.leftTriggerWasPressed());
     }
 }

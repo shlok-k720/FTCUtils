@@ -180,9 +180,7 @@ public class PanelPageGroup extends PageGroup {
                             + " rowSpan=" + rowSpan
                             + " columnSpan=" + columnSpan);
         }
-        if (!hasChild(child.id())) {
-            super.add(child);
-        }
+        ensureChild(child, true);
         synchronized (placements) {
             Placement old = placements.get(child.id());
             placements.put(child.id(), new Placement(
@@ -192,6 +190,28 @@ public class PanelPageGroup extends PageGroup {
                     old == null ? 0 : old.height));
         }
         return this;
+    }
+
+    /**
+     * Registers {@code child} if new. A different instance
+     * reusing an existing child's id is rejected instead of
+     * silently moving/sizing the already-registered panel.
+     */
+    private void ensureChild(Page child, boolean direct) {
+        Page existing = child(child.id());
+        if (existing != null) {
+            if (existing != child) {
+                throw new IllegalArgumentException(
+                        "a different page with id \"" + child.id()
+                                + "\" is already in group \"" + id() + "\"");
+            }
+            return;
+        }
+        if (direct) {
+            super.add(child);
+        } else {
+            add(child);
+        }
     }
 
     /**
@@ -205,9 +225,7 @@ public class PanelPageGroup extends PageGroup {
         if (child == null) {
             throw new IllegalArgumentException("null child page");
         }
-        if (!hasChild(child.id())) {
-            add(child);
-        }
+        ensureChild(child, false);
         synchronized (placements) {
             Placement old = placements.get(child.id());
             placements.put(child.id(), new Placement(child.id(),
@@ -250,9 +268,7 @@ public class PanelPageGroup extends PageGroup {
             throw new IllegalArgumentException(
                     "bad size " + widthPx + "x" + heightPx);
         }
-        if (!hasChild(child.id())) {
-            add(child);
-        }
+        ensureChild(child, false);
         synchronized (placements) {
             Placement old = placements.get(child.id());
             placements.put(child.id(), new Placement(child.id(),
@@ -271,7 +287,27 @@ public class PanelPageGroup extends PageGroup {
         super.add(child);
         synchronized (placements) {
             if (!placements.containsKey(child.id())) {
-                int index = placements.size();
+                // First genuinely free cell (spans included),
+                // not placements.size() — explicitly placed
+                // panels may leave holes or sit far out.
+                java.util.Set<Long> occupied =
+                        new java.util.HashSet<Long>();
+                for (Placement placement : placements.values()) {
+                    for (int r = placement.row;
+                         r < placement.row + placement.rowSpan; r++) {
+                        for (int c = placement.column;
+                             c < placement.column
+                                     + placement.columnSpan; c++) {
+                            occupied.add(((long) r << 32) | c);
+                        }
+                    }
+                }
+                int index = 0;
+                while (occupied.contains(
+                        ((long) (index / columns) << 32)
+                                | (index % columns))) {
+                    index++;
+                }
                 placements.put(child.id(), new Placement(child.id(),
                         index / columns, index % columns, 1, 1));
             }

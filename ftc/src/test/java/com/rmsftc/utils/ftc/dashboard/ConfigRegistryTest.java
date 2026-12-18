@@ -142,4 +142,19 @@ class ConfigRegistryTest {
         assertTrue(json.contains("\"options\":[\"AUTO\",\"TELEOP\"]"), json);
         assertTrue(json.contains("\"Config\":["), json);
     }
+
+    @Test
+    void unsafeLongQuotedInJsonSafeLongBare() {
+        assertEquals("42", ConfigRegistry.valueJson(42L));
+        assertEquals("9007199254740991",
+                ConfigRegistry.valueJson(9007199254740991L));
+        // Past the JS safe-integer range: quoted so the browser
+        // cannot round it on parse / save.
+        assertEquals("\"9007199254740993\"",
+                ConfigRegistry.valueJson(9007199254740993L));
+        assertEquals("\"-9007199254740993\"",
+                ConfigRegistry.valueJson(-9007199254740993L));
+        assertEquals("\"" + Long.MIN_VALUE + "\"",
+                ConfigRegistry.valueJson(Long.MIN_VALUE));
+    }
 }

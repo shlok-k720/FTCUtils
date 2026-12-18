@@ -410,4 +410,111 @@ class DriverStationTest {
         assertTrue(js.contains("Load earlier lines"), "load earlier");
         assertTrue(js.contains("data-view"), "view buttons on file rows");
     }
+
+    @Test
+    void opModeActionsAreSerializedAcrossThreads() throws Exception {
+        // A Stop pressed after an Init must not be processed
+        // before the Init finishes (it would land first and the
+        // Init would then leave an OpMode running).
+        final java.util.concurrent.CountDownLatch initEntered =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch releaseInit =
+                new java.util.concurrent.CountDownLatch(1);
+        final List<String> calls =
+                java.util.Collections.synchronizedList(
+                        new ArrayList<String>());
+        final OpModeControl control = new OpModeControl() {
+            @Override
+            public List<String> opModeNames() {
+                return Arrays.asList("RedAuto");
+            }
+
+            @Override
+            public String activeName() {
+                return null;
+            }
+
+            @Override
+            public String state() {
+                return "stopped";
+            }
+
+            @Override
+            public boolean init(String name) {
+                calls.add("init");
+                initEntered.countDown();
+                try {
+                    releaseInit.await(5,
+                            java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return true;
+            }
+
+            @Override
+            public boolean start() {
+                calls.add("start");
+                return true;
+            }
+
+            @Override
+            public boolean stop() {
+                calls.add("stop");
+                return true;
+            }
+        };
+        DashboardContext context = new DashboardContext() {
+            @Override
+            public OpModeControl opModes() {
+                return control;
+            }
+
+            @Override
+            public DashboardTelemetry telemetry() {
+                return null;
+            }
+
+            @Override
+            public PageControl pages() {
+                return null;
+            }
+
+            @Override
+            public ConfigRegistry config() {
+                return null;
+            }
+
+            @Override
+            public GraphRegistry graphs() {
+                return null;
+            }
+
+            @Override
+            public void broadcast(String type, String jsonPayload) {
+            }
+
+            @Override
+            public void navigate(String pageId) {
+            }
+        };
+        com.rmsftc.utils.ftc.dashboard.pages.OpModePage page =
+                new com.rmsftc.utils.ftc.dashboard.pages.OpModePage();
+        page.attach(context);
+        Thread initThread = new Thread(
+                () -> page.perform("init", "RedAuto"));
+        initThread.start();
+        assertTrue(initEntered.await(5,
+                java.util.concurrent.TimeUnit.SECONDS));
+        Thread stopThread = new Thread(() -> page.perform("stop", null));
+        stopThread.start();
+        Thread.sleep(300);
+        assertEquals(Arrays.asList("init"), new ArrayList<>(calls),
+                "stop must wait for the in-flight init");
+        releaseInit.countDown();
+        initThread.join(5000);
+        stopThread.join(5000);
+        assertEquals(Arrays.asList("init", "stop"),
+                new ArrayList<>(calls));
+    }
 }

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -319,5 +320,44 @@ class PageGroupTest {
                         dashboard.pageList().get(1).id(),
                         dashboard.pageList().get(2).id()));
         dashboard.removePage("driverstation");
+    }
+
+    @Test
+    void duplicateAddDoesNotEvictOriginalChild() {
+        SequentialPageGroup group = new SequentialPageGroup("g", "G");
+        Page original = named("a");
+        group.add(original);
+        assertThrows(IllegalArgumentException.class,
+                () -> group.add(named("a")));
+        assertSame(original, group.child("a"),
+                "rejected duplicate must not replace the original");
+        assertThrows(IllegalArgumentException.class,
+                () -> group.add(named("bad/id")));
+        assertThrows(IllegalArgumentException.class,
+                () -> group.add(group));
+        SequentialPageGroup inner = new SequentialPageGroup("in", "In");
+        SequentialPageGroup outer = new SequentialPageGroup("out", "Out");
+        outer.add(inner);
+        assertThrows(IllegalArgumentException.class,
+                () -> inner.add(outer));
+    }
+
+    @Test
+    void panelIdentityAndFlowFreeCell() {
+        PanelPageGroup group = new PanelPageGroup("p", "P").columns(2);
+        Page a = named("a");
+        group.place(a, 0, 1);
+        assertThrows(IllegalArgumentException.class,
+                () -> group.place(named("a"), 1, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> group.size(named("a"), 100, 100));
+        // Flow add takes the first free cell (0,0), not the cell
+        // implied by placements.size() (1,0).
+        group.add(named("b"));
+        assertEquals(0, group.placementOf("b").row());
+        assertEquals(0, group.placementOf("b").column());
+        group.add(named("c"));
+        assertEquals(1, group.placementOf("c").row());
+        assertEquals(0, group.placementOf("c").column());
     }
 }

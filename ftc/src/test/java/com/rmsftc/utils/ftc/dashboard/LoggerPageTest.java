@@ -286,4 +286,49 @@ class LoggerPageTest {
         assertTrue(empty.body().contains("\"text\":\"\""), empty.body());
         assertTrue(empty.body().contains("\"eof\":true"), empty.body());
     }
+
+    @Test
+    void exactNamesDotDotNamesHeadAndSymlinkListing(@TempDir File dir)
+            throws Exception {
+        Files.write(new File(dir, "a..b.log").toPath(),
+                "dots\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(dir, "a.log").toPath(),
+                "plain\n".getBytes(StandardCharsets.UTF_8));
+        LoggerPage page = new LoggerPage(dir);
+
+        // ".." inside a plain filename is not traversal.
+        assertNotNull(page.resolveFile("a..b.log"));
+        assertEquals(200, page.onApi(request("GET", "/view", "a..b.log"))
+                .status());
+        // No trimming: " a.log " is a different (missing) file,
+        // never an alias for a.log.
+        assertEquals(" a.log ", page.resolveFile(" a.log ").getName());
+        assertEquals(404, page.onApi(request("GET", "/view", " a.log "))
+                .status());
+        assertNull(page.resolveFile(".."));
+        assertNull(page.resolveFile("../a.log"));
+        // HEAD view answers like GET (body suppressed by server).
+        assertEquals(200, page.onApi(request("HEAD", "/view", "a.log"))
+                .status());
+
+        // Symlink escaping the directory: not listed, not served.
+        File outside = File.createTempFile("logger-outside", ".log");
+        try {
+            Files.write(outside.toPath(),
+                    "secret\n".getBytes(StandardCharsets.UTF_8));
+            try {
+                Files.createSymbolicLink(
+                        new File(dir, "escape.log").toPath(),
+                        outside.toPath());
+            } catch (UnsupportedOperationException
+                    | java.io.IOException e) {
+                return; // filesystem cannot symlink; nothing to check
+            }
+            assertFalse(page.listJson().contains("escape.log"),
+                    page.listJson());
+            assertNull(page.resolveFile("escape.log"));
+        } finally {
+            outside.delete();
+        }
+    }
 }

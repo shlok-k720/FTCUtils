@@ -1078,8 +1078,16 @@ public class ConfigRegistry {
         if (value instanceof Double || value instanceof Float) {
             return numberJson(((Number) value).doubleValue());
         }
-        // Integral types print exactly: a long past 2^53 must not lose
-        // digits through a double round-trip in the JSON either.
+        // Integral types print exactly. A long past the JS safe
+        // integer range (2^53-1) is quoted: as a bare JSON number
+        // the browser would round it on parse and a save would
+        // write the rounded value back. The UI edits longs as
+        // text and the set path parses them exactly.
+        if (value instanceof Long) {
+            long v = (Long) value;
+            return v > 9007199254740991L || v < -9007199254740991L
+                    ? "\"" + v + "\"" : Long.toString(v);
+        }
         if (value instanceof Number) return value.toString();
         if (value instanceof Boolean) return value.toString();
         if (value instanceof Enum) {

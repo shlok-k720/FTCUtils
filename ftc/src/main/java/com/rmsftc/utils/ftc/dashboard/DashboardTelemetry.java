@@ -590,6 +590,12 @@ public class DashboardTelemetry {
                         updating.remove();
                     }
                 }
+                case "log":
+                    // Capture-only telemetry has no real Log;
+                    // hand back a no-op instead of null so
+                    // telemetry.log().add(...) cannot NPE.
+                    if (real == null) return logProxy();
+                    break;
                 case "setAutoClear":
                     setAutoClear((Boolean) args[0]);
                     break;
@@ -707,10 +713,35 @@ public class DashboardTelemetry {
             return value;
         }
 
+        private Object logProxy() {
+            return Proxy.newProxyInstance(
+                    DashboardTelemetry.class.getClassLoader(),
+                    new Class<?>[]{Telemetry.Log.class},
+                    (proxy, method, args) -> {
+                        if ("toString".equals(method.getName())) {
+                            return "DashboardTelemetry.Log(no-op)";
+                        }
+                        if ("hashCode".equals(method.getName())) {
+                            return System.identityHashCode(proxy);
+                        }
+                        if ("equals".equals(method.getName())) {
+                            return proxy == args[0];
+                        }
+                        return defaultValue(method.getReturnType());
+                    });
+        }
+
         private Object defaultValue(Class<?> returnType) {
             if (returnType == boolean.class) return false;
             if (returnType == int.class) return 0;
+            if (returnType == long.class) return 0L;
+            if (returnType == double.class) return 0.0;
+            if (returnType == float.class) return 0f;
             if (returnType == String.class) return "";
+            if (returnType.isEnum()) {
+                Object[] constants = returnType.getEnumConstants();
+                return constants.length == 0 ? null : constants[0];
+            }
             return null;
         }
     }

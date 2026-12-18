@@ -2,7 +2,12 @@
 // uses (public volatile fields, copy/reset/atRest). Never shipped.
 package com.qualcomm.robotcore.hardware;
 
+import org.firstinspires.ftc.robotcore.internal.ui.GamepadUser;
+
 public class Gamepad {
+    public enum Type { UNKNOWN, SONY_PS4, SONY_PS5, XBOX_360 }
+
+    public volatile Type type = Type.UNKNOWN;
     public volatile float left_stick_x, left_stick_y;
     public volatile float right_stick_x, right_stick_y;
     public volatile boolean dpad_up, dpad_down, dpad_left, dpad_right;
@@ -19,7 +24,43 @@ public class Gamepad {
     public volatile int id;
     public volatile long timestamp;
 
+    private float triggerThreshold = 0.5f;
+    private GamepadUser user;
+    private boolean prevA;
+    private boolean lastCopiedA;
+
+    public void setTriggerThreshold(float threshold) {
+        triggerThreshold = threshold;
+    }
+
+    public float getTriggerThreshold() {
+        return triggerThreshold;
+    }
+
+    public GamepadUser getUser() {
+        return user;
+    }
+
+    public void setUser(GamepadUser user) {
+        this.user = user;
+    }
+
+    public boolean aWasPressed() {
+        return a && !prevA;
+    }
+
+    public boolean aWasReleased() {
+        return !a && prevA;
+    }
+
     public void copy(Gamepad other) {
+        // Mirror the SDK: edge state is recomputed from the
+        // copied values on every copy, against the previously
+        // copied state (direct field writes do not move it).
+        prevA = lastCopiedA;
+        lastCopiedA = other.a;
+        type = other.type;
+        user = other.user;
         left_stick_x = other.left_stick_x;
         left_stick_y = other.left_stick_y;
         right_stick_x = other.right_stick_x;
@@ -48,6 +89,8 @@ public class Gamepad {
         touchpad_finger_1_y = other.touchpad_finger_1_y;
         touchpad_finger_2_x = other.touchpad_finger_2_x;
         touchpad_finger_2_y = other.touchpad_finger_2_y;
+        left_trigger_pressed = left_trigger > triggerThreshold;
+        right_trigger_pressed = right_trigger > triggerThreshold;
         id = other.id;
         timestamp = other.timestamp;
     }

@@ -141,10 +141,16 @@ public class GamepadPage extends Page {
 
     @Override
     public void onAttach() {
-        attached = true;
-        watchdog = new Thread(this::watch, "utildash-gamepad-watchdog");
-        watchdog.setDaemon(true);
-        watchdog.start();
+        // Idempotent (Page contract): re-attach must not leak
+        // a second watchdog thread.
+        synchronized (lock) {
+            attached = true;
+            if (watchdog != null && watchdog.isAlive()) return;
+            watchdog = new Thread(this::watch,
+                    "utildash-gamepad-watchdog");
+            watchdog.setDaemon(true);
+            watchdog.start();
+        }
     }
 
     @Override
@@ -158,9 +164,12 @@ public class GamepadPage extends Page {
 
     /**
      * Enable/disable browser control. Enabling installs the
-     * virtual pads into the active OpMode (the watchdog keeps
-     * them installed across OpMode changes); disabling releases
-     * all virtual input and restores the original instances.
+     * virtual pads into the active OpMode, or arms control so
+     * it installs into the first OpMode that becomes active;
+     * once installed, an OpMode stop/change auto-releases
+     * control (it does not follow into the next OpMode).
+     * Disabling releases all virtual input and restores the
+     * original instances.
      */
     public void setControlEnabled(boolean enabled) {
         synchronized (lock) {
@@ -250,15 +259,21 @@ public class GamepadPage extends Page {
                     continue;
                 }
                 OpMode active = safeActive();
-                if (active == null) {
-                    // OpMode stopped: release + restore, control
-                    // stays armed for the next OpMode only if the
-                    // browser is still heartbeating.
+                if (installedInto != null && active != installedInto) {
+                    // The OpMode we took over stopped or was
+                    // replaced: auto-release outright. Control
+                    // must not silently follow into the next
+                    // OpMode — the browser re-enables explicitly.
+                    // (Armed-but-never-installed control below
+                    // still installs into the first active OpMode.)
+                    controlEnabled = false;
                     uninstallLocked();
                     virtual1.clear();
                     virtual2.clear();
-                    if (stale) controlEnabled = false;
-                } else if (active != installedInto) {
+                    Logger.warn("UtilDashboard",
+                            "OpMode stopped/changed; browser "
+                                    + "gamepad control released");
+                } else if (active != null && installedInto == null) {
                     installLocked();
                 }
             }

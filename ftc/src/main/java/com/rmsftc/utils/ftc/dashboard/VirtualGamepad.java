@@ -54,28 +54,63 @@ public class VirtualGamepad extends Gamepad {
     private volatile boolean vStart, vBack, vGuide;
     private volatile long lastInputMs;
 
-    /** SDK entry point: keep identity metadata from the real
-     *  update, replace every input with the browser state. */
+    /**
+     * SDK entry point: keep identity metadata from the real
+     * update, replace every input with the browser state.
+     *
+     * <p>Deliberately does <b>not</b> {@code super.copy(real)}
+     * first: the SDK's copy recomputes edge detection
+     * ({@code aWasPressed()} etc.) from the copied values, so
+     * copying the physical pad first would leak physical
+     * press/release edges into user code even though every
+     * field then reads as browser state. Instead the browser
+     * fields are written directly and {@code super.copy(this)}
+     * runs the SDK's own serialization round-trip on them,
+     * which recomputes aliases, trigger-pressed (against this
+     * pad's trigger threshold), and edge detection from the
+     * browser state exactly once per update.
+     */
     @Override
     public void copy(Gamepad real) {
-        super.copy(real);
-        applyTo(this);
+        if (real != null && real != this) {
+            id = real.id;
+            timestamp = real.timestamp;
+            type = real.type;
+            if (real.getUser() != null) setUser(real.getUser());
+        }
+        writeFields(this);
+        super.copy(this);
     }
 
     /**
      * Replace every input field on {@code target} with the
      * browser state (complete takeover; physical input on the
-     * target is discarded, identity metadata is kept).
+     * target is discarded, identity metadata is kept), and
+     * refresh the target's edge detection from the browser
+     * state so {@code aWasPressed()} etc. track the browser,
+     * not whatever the target held before.
      */
     public void applyTo(Gamepad target) {
+        writeFields(target);
+        // Self-copy runs the SDK round-trip that recomputes
+        // edge detection. A VirtualGamepad target would treat
+        // the copy as a physical update and substitute its own
+        // browser state, so skip the refresh there.
+        if (!(target instanceof VirtualGamepad)) {
+            target.copy(target);
+        }
+    }
+
+    private void writeFields(Gamepad target) {
         target.left_stick_x = vLeftX;
         target.left_stick_y = vLeftY;
         target.right_stick_x = vRightX;
         target.right_stick_y = vRightY;
         target.left_trigger = vLeftTrigger;
         target.right_trigger = vRightTrigger;
-        target.left_trigger_pressed = vLeftTrigger > 0.2f;
-        target.right_trigger_pressed = vRightTrigger > 0.2f;
+        float threshold = target.getTriggerThreshold();
+        target.left_trigger_pressed = vLeftTrigger > threshold;
+        target.right_trigger_pressed = vRightTrigger > threshold;
         target.a = vA;
         target.b = vB;
         target.x = vX;

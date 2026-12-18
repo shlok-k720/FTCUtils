@@ -98,7 +98,10 @@ public class LimelightPage extends CameraPage {
 
     /** The upstream stream URL being proxied. */
     public String streamUrl() {
-        return "http://" + host + ":" + port + path;
+        // Bare IPv6 literals need brackets in a URL authority.
+        String authority = host.contains(":") && !host.startsWith("[")
+                ? "[" + host + "]" : host;
+        return "http://" + authority + ":" + port + path;
     }
 
     @Override
@@ -174,14 +177,30 @@ public class LimelightPage extends CameraPage {
         }
     }
 
+    @Override
+    protected void releaseStream() {
+        // If writeStream never consumed the prepared upstream
+        // connection, close it instead of leaking it.
+        HttpURLConnection connection = pending.get();
+        pending.remove();
+        if (connection != null) connection.disconnect();
+    }
+
     private static String requireHost(String host) {
         if (host == null) {
             throw new IllegalArgumentException("host must not be null");
         }
         String trimmed = host.trim();
-        if (trimmed.isEmpty() || trimmed.contains("://")
-                || trimmed.contains("/") || trimmed.contains(" ")
-                || trimmed.contains("\r") || trimmed.contains("\n")) {
+        // Bare hostname / IPv4, or IPv6 (bare or [bracketed]).
+        // Anything with URL punctuation (@ ? # / :) in the wrong
+        // place would silently retarget or corrupt the URL.
+        boolean hostname = trimmed.matches(
+                "[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?"
+                        + "(\\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*"
+                        + "\\.?");
+        boolean ipv6 = trimmed.matches("\\[[0-9A-Fa-f:.%]+\\]")
+                || trimmed.matches("[0-9A-Fa-f]*:[0-9A-Fa-f:.%]*");
+        if (!hostname && !ipv6) {
             throw new IllegalArgumentException(
                     "host must be a bare IP or hostname, got: " + host);
         }

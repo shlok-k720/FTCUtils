@@ -37,6 +37,16 @@ import java.util.Locale;
  */
 public class OpModePage extends Page {
 
+    /**
+     * Serializes init/start/stop across every OpModePage
+     * instance (standalone + DriverStation panel) and every
+     * connection thread: without it, a Stop pressed after an
+     * Init could be processed first on another thread, and the
+     * Init would then land after it — leaving an OpMode
+     * init'ed/running that the user just stopped.
+     */
+    private static final Object ACTION_LOCK = new Object();
+
     @Override
     public String id() {
         return "opmodes";
@@ -136,18 +146,20 @@ public class OpModePage extends Page {
         if (context == null || context.opModes() == null || action == null) {
             return false;
         }
-        switch (action) {
-            case "init":
-                if (name == null || name.isEmpty()) {
+        synchronized (ACTION_LOCK) {
+            switch (action) {
+                case "init":
+                    if (name == null || name.isEmpty()) {
+                        return false;
+                    }
+                    return context.opModes().init(name);
+                case "start":
+                    return context.opModes().start();
+                case "stop":
+                    return context.opModes().stop();
+                default:
                     return false;
-                }
-                return context.opModes().init(name);
-            case "start":
-                return context.opModes().start();
-            case "stop":
-                return context.opModes().stop();
-            default:
-                return false;
+            }
         }
     }
 

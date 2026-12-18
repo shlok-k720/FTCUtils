@@ -207,4 +207,82 @@ class CameraTest {
         assertEquals(200, station.onApi(get(
                 "/api/page/driverstation/limelight/data")).status());
     }
+
+    @Test
+    void headStreamDoesNotConnectOrTakeViewerSlot() {
+        // Unreachable upstream: HEAD must still answer headers
+        // without preparing (no upstream connection to leak).
+        LimelightPage page = new LimelightPage("127.0.0.1", 1, "/");
+        Response head = page.onApi(new Request("HEAD", "/stream",
+                Collections.emptyMap(), Collections.emptyMap(), ""));
+        assertEquals(200, head.status());
+        assertEquals(0, page.viewers());
+    }
+
+    @Test
+    void viewerCapReservedBeforeStreamWrites() throws Exception {
+        OpenCvCameraPage page = new OpenCvCameraPage();
+        page.maxViewers(1);
+        page.pushFrame(JPEG);
+        Response first = page.onApi(get("/stream"));
+        assertEquals(200, first.status());
+        assertEquals(1, page.viewers(),
+                "slot reserved at request time, not first write");
+        assertEquals(503, page.onApi(get("/stream")).status(),
+                "second concurrent viewer refused");
+        // Drain/release the first stream via a breaking pipe.
+        OutputStream breaking = new OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+                throw new IOException("client gone");
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len)
+                    throws IOException {
+                throw new IOException("client gone");
+            }
+        };
+        try {
+            first.streamWriter.write(breaking);
+        } catch (IOException expected) {
+            // client-gone path releases the slot
+        }
+        assertEquals(0, page.viewers());
+    }
+
+    @Test
+    void openCvStreamEndsWhenFramesStop() throws Exception {
+        OpenCvCameraPage page = new OpenCvCameraPage() {
+            {
+                streamIdleTimeoutMs = 300;
+            }
+        };
+        // No frame ever: stream must end on its own instead of
+        // pinning the viewer slot/thread forever.
+        Response stream = page.onApi(get("/stream"));
+        assertEquals(200, stream.status());
+        long started = System.currentTimeMillis();
+        stream.streamWriter.write(new ByteArrayOutputStream());
+        assertTrue(System.currentTimeMillis() - started < 5000,
+                "idle stream ended");
+        assertEquals(0, page.viewers());
+    }
+
+    @Test
+    void limelightHostValidationAndIpv6() {
+        assertEquals("http://[fd00::1]:5800/",
+                new LimelightPage("fd00::1", 5800, "/").streamUrl());
+        assertEquals("http://[fd00::1]:5800/",
+                new LimelightPage("[fd00::1]", 5800, "/").streamUrl());
+        assertEquals("http://limelight.local:5800/",
+                new LimelightPage("limelight.local", 5800, "/")
+                        .streamUrl());
+        assertThrows(IllegalArgumentException.class,
+                () -> new LimelightPage("user@172.29.0.1", 5800, "/"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new LimelightPage("172.29.0.1#x", 5800, "/"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new LimelightPage("172.29.0.1?x=1", 5800, "/"));
+    }
 }

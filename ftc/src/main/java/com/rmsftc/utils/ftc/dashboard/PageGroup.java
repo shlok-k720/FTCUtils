@@ -133,21 +133,45 @@ public abstract class PageGroup extends Page {
      */
     public PageGroup add(Page child) {
         if (child == null || child.id() == null
-                || child.id().trim().isEmpty()) {
+                || !child.id().matches("[A-Za-z0-9][A-Za-z0-9_-]*")) {
+            // Same URL-safe rule as top-level pages: a child id
+            // with '/' etc. could never be routed to.
             throw new IllegalArgumentException(
-                    "child page with no id: " + child);
+                    "child page id must be URL-safe "
+                            + "([A-Za-z0-9][A-Za-z0-9_-]*): " + child);
+        }
+        if (child == this
+                || (child instanceof PageGroup
+                        && ((PageGroup) child).containsGroup(this))) {
+            throw new IllegalArgumentException(
+                    "page group \"" + id + "\" cannot contain itself");
         }
         synchronized (childrenById) {
-            if (childrenById.put(child.id(), child) != null) {
+            // Check before putting: a rejected duplicate must
+            // not evict the child already registered.
+            if (childrenById.containsKey(child.id())) {
                 throw new IllegalArgumentException(
                         "duplicate child id \"" + child.id()
                                 + "\" in group \"" + id + "\"");
             }
+            childrenById.put(child.id(), child);
         }
         if (hasContext()) {
             child.attach(context());
         }
         return this;
+    }
+
+    private boolean containsGroup(PageGroup target) {
+        for (Page child : children()) {
+            if (child == target
+                    || (child instanceof PageGroup
+                            && ((PageGroup) child)
+                                    .containsGroup(target))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The children, in the order they were added. */

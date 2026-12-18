@@ -80,8 +80,7 @@ public class LogcatPage extends Page {
     private Thread reader;
     private volatile Process process;
     private volatile boolean detached;
-    private volatile boolean everConnected;
-    private volatile boolean unavailable;
+    private volatile boolean connected;
 
     public LogcatPage() {
         this(DEFAULT_CAPACITY);
@@ -210,13 +209,15 @@ public class LogcatPage extends Page {
         }
     }
 
-    /** True once a logcat process has started successfully. */
+    /** True while a logcat process is currently running. */
     public boolean isConnected() {
-        return everConnected;
+        return connected;
     }
 
     private String source() {
-        return everConnected ? "logcat" : "unavailable";
+        // Current state, not ever-connected: a logcat process
+        // that died for good must stop reporting "logcat".
+        return connected ? "logcat" : "unavailable";
     }
 
     /**
@@ -233,8 +234,7 @@ public class LogcatPage extends Page {
             try {
                 started = Runtime.getRuntime().exec(command);
                 process = started;
-                everConnected = true;
-                unavailable = false;
+                connected = true;
                 drainStderr(started.getErrorStream());
                 BufferedReader in = new BufferedReader(
                         new InputStreamReader(started.getInputStream(),
@@ -251,8 +251,8 @@ public class LogcatPage extends Page {
                 }
             } catch (IOException | RuntimeException e) {
                 // No logcat binary / no permission / not Android.
-                unavailable = true;
             } finally {
+                connected = false;
                 if (started != null) {
                     started.destroy();
                     if (process == started) {

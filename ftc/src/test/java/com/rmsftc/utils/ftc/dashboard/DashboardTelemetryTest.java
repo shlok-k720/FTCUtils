@@ -100,4 +100,17 @@ class DashboardTelemetryTest {
         assertEquals("1", capture.lines().get("x"));
         assertEquals("hi", capture.plainLines().get(0));
     }
+
+    @Test
+    void captureOnlyLogIsNoOpNotNull() {
+        DashboardTelemetry capture = new DashboardTelemetry();
+        Telemetry telemetry = capture.asTelemetry();
+        // Must not NPE: capture-only log() is a no-op Log.
+        telemetry.log().add("hello");
+        telemetry.log().add("value %d", 3);
+        telemetry.log().setCapacity(10);
+        telemetry.log().clear();
+        org.junit.jupiter.api.Assertions.assertNotNull(
+                telemetry.log().getDisplayOrder());
+    }
 }
