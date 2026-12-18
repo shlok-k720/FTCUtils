@@ -17,13 +17,14 @@ import com.rmsftc.utils.control.PowerCache
  * ```
  */
 @JvmOverloads
-fun DcMotorEx.toMotorEx(config: LimiterConfig = LimiterConfig()): MotorEx =
-    MotorEx(this, config)
+fun DcMotorEx.toMotorEx(config: LimiterConfig = LimiterConfig(), powerCache: PowerCache = PowerCache()): MotorEx =
+    MotorEx(this, config.limiter(), powerCache)
 
 /**
  * Wraps this motor in a [MotorEx] with the given [limiter] and [cache].
  * Both become this motor's own; never share either with another motor
  * (share a [LimiterConfig] instead — see [MotorEx]).
  */
+@JvmOverloads
 fun DcMotorEx.toMotorEx(limiter: Limiter, cache: PowerCache = PowerCache()): MotorEx =
     MotorEx(this, limiter, cache)
