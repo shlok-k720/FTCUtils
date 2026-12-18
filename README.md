@@ -1,5 +1,5 @@
 # FTCUtils
-FTC Utils — small reusable utilities for FTC robot code (pure JVM `logger`, `core`, and `telemetry` + FTC-facing `ftc`; `core` re-exports `logger` via `api(project(":logger"))`, so logging API is unchanged for core consumers).
+FTC Utils — small reusable utilities for FTC robot code (pure JVM `logger`, `core`, and `telemetry` + FTC-facing `ftc` + test-only `test-utils`; `core` re-exports `logger` via `api(project(":logger"))`, so logging API is unchanged for core consumers).
 
 ## Core (`com.rmsftc.utils`)
 
@@ -75,6 +75,32 @@ FTC-facing code:
   **Current status:** the dashboard is opt-in and has no authentication; any client that can reach it can view telemetry, edit runtime config, control OpModes, and access log files. Config edits are in memory and are not saved to disk or source code. Use only on a trusted robot network and follow the current FTC game manual and event rules before enabling it at a competition.
 
   **Desktop simulator:** `bash tools/dashboard-sim/run.sh` runs the real dashboard server on a desktop JVM with mock OpModes/telemetry/config/graph/log files/battery, a fake logcat process stream (via `opModeControl(...)` with a fake control and a stand-in logcat command), and example Pit/Stack/Tabs/Split/Accordion/Grid page groups, and mock Limelight/OpenCV camera feeds (generated frames) (`run.sh [port] [locked]`), for checking the web UI without a robot. It is not part of any published artifact.
+
+## Test utils (`com.rmsftc.utils.test`) — test code only
+
+Fake FTC hardware for unit tests, so robot logic can run on a desktop JVM
+without a Control Hub: `FakeHardwareMap` (register fakes by name, then hand
+the map to code that expects a `HardwareMap`), `FakeDcMotorEx` /
+`FakeDcMotorController` (first-order motor plant with encoder, velocity,
+current, and write/call histories — `getPowerWriteCount()` counts actual
+`setPower` writes), `FakeServo` / `FakeCRServo` / `FakeServoController`,
+`FakeIMU`, `FakeColorSensor`, `FakeDistanceSensor`, `FakeAnalogInput`,
+`FakeDigitalChannel`, `FakeVoltageSensor`, plus `FakeClock` (a core `Clock`
+that only moves when the test moves it) and `AndroidLogScope` (records
+`android.util.Log` calls instead of hitting Android's log transport; needs
+Mockito, which this module brings at runtime). `FakeHardwareMap.advance(dt)`
+steps every registered fake that simulates over time. The package docs in
+`com.rmsftc.utils.test.hardware` spell out what is and is not simulated.
+
+**Warning: depend on this module with `testImplementation` only** — never
+`implementation` or `api`. These are fakes; shipping them in the robot app
+would bloat the APK and risk a fake being wired up as real hardware.
+
+```kotlin
+dependencies {
+    testImplementation("com.github.shlok-k720.FTCUtils:test-utils:<version>")
+}
+```
 
 ## BehaviorArchitectures plan
 
