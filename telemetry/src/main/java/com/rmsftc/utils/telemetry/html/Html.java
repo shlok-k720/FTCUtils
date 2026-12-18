@@ -3,7 +3,7 @@ package com.rmsftc.utils.telemetry.html;
 /**
  * A tiny HTML string builder for dashboard telemetry: escaping plus the
  * handful of tags a robot log actually uses. Everything is static and
- * returns plain strings, ready for {@link AdvancedLogger#logHTML(String)}.
+ * returns plain strings, ready for {@link AdvancedTelemetryLogger#logHTML(String)}.
  */
 public final class Html {
 

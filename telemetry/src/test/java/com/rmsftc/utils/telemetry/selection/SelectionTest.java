@@ -1,7 +1,7 @@
 package com.rmsftc.utils.telemetry.selection;
 
 import com.rmsftc.utils.telemetry.DisplayFormat;
-import com.rmsftc.utils.telemetry.StringLogger;
+import com.rmsftc.utils.telemetry.StringTelemetryLogger;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -40,7 +40,7 @@ class SelectionTest {
 
     @Test
     void prompterFlow() {
-        StringLogger logger = new StringLogger();
+        StringTelemetryLogger logger = new StringTelemetryLogger();
         Prompter prompter = new Prompter(logger,
                 new Question("Alliance?", new AnswerChoice("Red"), new AnswerChoice("Blue")),
                 new Question("Park?", new AnswerChoice("Yes"), new AnswerChoice("No")));
@@ -67,7 +67,7 @@ class SelectionTest {
 
     @Test
     void prompterLogsCurrentQuestion() {
-        StringLogger logger = new StringLogger();
+        StringTelemetryLogger logger = new StringTelemetryLogger();
         Prompter prompter = new Prompter(logger,
                 new Question("Alliance?", new AnswerChoice("Red"), new AnswerChoice("Blue")));
         prompter.log();

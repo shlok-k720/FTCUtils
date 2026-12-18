@@ -13,7 +13,7 @@ import java.util.Objects;
  * A gamepad-driven menu over a {@link Prompter}: dpad up/down move the
  * selection highlight, {@code a} confirms the highlighted choice. Call
  * {@link #update()} once per loop; it renders the current question through
- * the prompter's logger (build the prompter with a {@link TelemetryLogger}
+ * the prompter's logger (build the prompter with a {@link FtcTelemetryLogger}
  * to show the menu on the driver station / dashboard).
  *
  * <p>Inputs are edge-detected, so holding a button moves once. The menu is

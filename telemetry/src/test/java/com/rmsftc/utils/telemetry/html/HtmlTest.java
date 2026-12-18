@@ -22,7 +22,7 @@ class HtmlTest {
 
     @Test
     void htmlLoggerAccumulates() {
-        HtmlLogger logger = new HtmlLogger();
+        HtmlTelemetryLogger logger = new HtmlTelemetryLogger();
         logger.log("a < b");
         logger.logHTML(Html.bold("done"));
         assertEquals("a &lt; b<br/><b>done</b>", logger.toString());

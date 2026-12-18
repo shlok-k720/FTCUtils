@@ -1,7 +1,7 @@
 package com.rmsftc.utils.telemetry.selection;
 
 import com.rmsftc.utils.telemetry.DisplayFormat;
-import com.rmsftc.utils.telemetry.Logger;
+import com.rmsftc.utils.telemetry.TelemetryLogger;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -20,12 +20,12 @@ import java.util.List;
  */
 public class Prompter {
     ArrayDeque<Question> questions;
-    Logger logger;
+    TelemetryLogger logger;
 
     private final List<AnswerChoice> answers = new ArrayList<>();
     private DisplayFormat displayFormat = DisplayFormat.instance;
 
-    public Prompter(Logger logger, Question... questions) {
+    public Prompter(TelemetryLogger logger, Question... questions) {
         this.logger = logger;
         this.questions = new ArrayDeque<>();
         this.questions.addAll(Arrays.asList(questions));

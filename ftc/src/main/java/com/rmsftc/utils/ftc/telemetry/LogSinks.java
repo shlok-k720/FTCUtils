@@ -49,8 +49,8 @@ import java.util.Objects;
  * Core stays pure JVM; this class is where the hardware facts come
  * from.
  *
- * <p>Not to be confused with {@link TelemetryLogger}, which is the
- * telemetry module's {@code AdvancedLogger} (HTML lines for menus);
+ * <p>Not to be confused with {@link FtcTelemetryLogger}, which is the
+ * telemetry module's {@code AdvancedTelemetryLogger} (HTML lines for menus);
  * these sinks are for the core logger bus.
  */
 public final class LogSinks {
