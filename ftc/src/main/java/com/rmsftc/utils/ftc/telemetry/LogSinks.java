@@ -6,9 +6,9 @@ import android.util.Log;
 import com.qualcomm.robotcore.BuildConfig;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
+import com.rmsftc.utils.ftc.dashboard.logger.LoggerPage;
 import com.rmsftc.utils.logger.CsvValueLogSystem;
 import com.rmsftc.utils.logger.FileLogSystem;
-import com.rmsftc.utils.logger.LogDownloadServer;
 import com.rmsftc.utils.logger.LogFileOptions;
 import com.rmsftc.utils.logger.LogLevel;
 import com.rmsftc.utils.logger.LogSession;
@@ -256,14 +256,27 @@ public final class LogSinks {
     }
 
     /**
-     * A log-download HTTP server for {@code directory} on {@code port}, <b>not
-     * started</b> — call {@code start()} explicitly. Default off for
-     * a reason: check the current FTC game manual and event rules on
-     * wireless communication before enabling it at a competition.
-     * See {@link LogDownloadServer}.
+     * A UtilDashboard page for downloading (and deleting) the log
+     * files in {@code directory} from the browser — the replacement
+     * for the old standalone log-download server, which needed its
+     * own port. Add it to the dashboard:
+     * {@code dashboard.addPage(LogSinks.loggerPage(dir))}. Nothing
+     * is served until the dashboard itself is started; check the
+     * current FTC game manual and event rules on wireless
+     * communication before running one at a competition. See
+     * {@link LoggerPage}.
      */
-    public static LogDownloadServer downloadServer(File directory, int port) {
-        return new LogDownloadServer(directory, port);
+    public static LoggerPage loggerPage(File directory) {
+        return new LoggerPage(directory);
+    }
+
+    /**
+     * {@link #loggerPage(File)} over
+     * {@link FileLogSystem#DEFAULT_DIRECTORY}
+     * ({@code /sdcard/FIRST/logs}).
+     */
+    public static LoggerPage loggerPage() {
+        return new LoggerPage();
     }
 
 }
