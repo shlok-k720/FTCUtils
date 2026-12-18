@@ -59,6 +59,8 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.bundles.ftc)
+    // Fake hardware for unit tests. Test-only: never implementation/api.
+    testImplementation(project(":test-utils"))
 }
 
 publishing {

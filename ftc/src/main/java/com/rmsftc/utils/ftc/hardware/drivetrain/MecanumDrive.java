@@ -1,18 +1,20 @@
 package com.rmsftc.utils.ftc.hardware.drivetrain;
 
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.rmsftc.utils.DriveVector;
-import com.rmsftc.utils.ftc.hardware.SmartMotor;
+import com.rmsftc.utils.control.LimiterConfig;
+import com.rmsftc.utils.ftc.hardware.MotorEx;
 
 import java.util.Objects;
 
 /**
- * A four-motor mecanum drive built on {@link SmartMotor}.
+ * A four-motor mecanum drive built on {@link MotorEx}.
  *
  * <p>Call {@link #drive(double, double, double)} (robot-centric) or
  * {@link #driveFieldCentric(double, double, double, double)} once per loop
  * to set the wanted motion, then {@link #update(double)} with the loop's
  * dt in seconds to push the powers through each motor's limiter. This
- * mirrors {@link SmartMotor}'s own set-power / update split: {@code drive}
+ * mirrors {@link MotorEx}'s own set-power / update split: {@code drive}
  * only stores targets, {@code update} is what moves the motors.
  *
  * <p>Conventions: {@code forward} is positive forward, {@code strafe} is
@@ -42,10 +44,10 @@ import java.util.Objects;
  * </pre>
  */
 public class MecanumDrive {
-    private final SmartMotor frontLeft;
-    private final SmartMotor frontRight;
-    private final SmartMotor backLeft;
-    private final SmartMotor backRight;
+    private final MotorEx frontLeft;
+    private final MotorEx frontRight;
+    private final MotorEx backLeft;
+    private final MotorEx backRight;
 
     /** Last computed wheel powers (after normalization, before limiting): {FL, FR, BL, BR}. */
     private final double[] wheelPowers = new double[4];
@@ -54,12 +56,31 @@ public class MecanumDrive {
      * Creates a drive from the four wheel motors, in the order
      * front-left, front-right, back-left, back-right.
      */
-    public MecanumDrive(SmartMotor frontLeft, SmartMotor frontRight,
-                        SmartMotor backLeft, SmartMotor backRight) {
+    public MecanumDrive(MotorEx frontLeft, MotorEx frontRight,
+                        MotorEx backLeft, MotorEx backRight) {
         this.frontLeft = Objects.requireNonNull(frontLeft, "frontLeft");
         this.frontRight = Objects.requireNonNull(frontRight, "frontRight");
         this.backLeft = Objects.requireNonNull(backLeft, "backLeft");
         this.backRight = Objects.requireNonNull(backRight, "backRight");
+    }
+
+    /**
+     * Creates a drive from four raw motors sharing one {@link LimiterConfig}.
+     * The config is shared (retune it and all four wheels follow), but each
+     * wheel gets its own limiter and power cache, as {@link MotorEx}
+     * requires.
+     */
+    public MecanumDrive(DcMotorEx frontLeft, DcMotorEx frontRight,
+                        DcMotorEx backLeft, DcMotorEx backRight,
+                        LimiterConfig config) {
+        this(new MotorEx(frontLeft, config), new MotorEx(frontRight, config),
+                new MotorEx(backLeft, config), new MotorEx(backRight, config));
+    }
+
+    /** Creates a drive from four raw motors with default limiting and caching. */
+    public MecanumDrive(DcMotorEx frontLeft, DcMotorEx frontRight,
+                        DcMotorEx backLeft, DcMotorEx backRight) {
+        this(frontLeft, frontRight, backLeft, backRight, new LimiterConfig());
     }
 
     /**
@@ -121,6 +142,22 @@ public class MecanumDrive {
      */
     public void stop() {
         drive(0.0, 0.0, 0.0);
+    }
+
+    /**
+     * Stops the robot now: every wheel's target and limiter reset to zero
+     * and zero is written to all four motors immediately, bypassing the
+     * ramp {@link #stop()} + {@link #update(double)} would take.
+     */
+    public void stopNow() {
+        wheelPowers[0] = 0.0;
+        wheelPowers[1] = 0.0;
+        wheelPowers[2] = 0.0;
+        wheelPowers[3] = 0.0;
+        frontLeft.stopNow();
+        frontRight.stopNow();
+        backLeft.stopNow();
+        backRight.stopNow();
     }
 
     /**
