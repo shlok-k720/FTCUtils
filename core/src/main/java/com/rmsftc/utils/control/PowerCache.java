@@ -40,7 +40,7 @@ package com.rmsftc.utils.control;
  */
 public class PowerCache {
     /** Default write threshold: powers within 0.001 of the last write are skipped. */
-    public static final double DEFAULT_EPSILON = 0.001;
+    public static final double DEFAULT_EPSILON = 0.01;
 
     private final double epsilon;
     // NaN means "nothing written yet" (or invalidated): the next finite
