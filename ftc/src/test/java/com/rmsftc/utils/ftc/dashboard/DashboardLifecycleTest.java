@@ -18,6 +18,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -235,5 +238,30 @@ class DashboardLifecycleTest {
         assertEquals(1, capture.updateSeq());
         assertEquals("1", capture.lines().get("fromAction"));
         assertEquals("3", capture.lines().get("frame"));
+    }
+
+    @Test
+    void opModeControlCanBeSubstitutedForSimulatorAndTests() {
+        UtilDashboard dashboard = new UtilDashboard();
+        assertNotNull(dashboard.ftcOpModes());
+
+        OpModeControl fake = new OpModeControl() {
+            @Override public List<String> opModeNames() {
+                return java.util.Collections.singletonList("Sim TeleOp");
+            }
+            @Override public String activeName() { return "Sim TeleOp"; }
+            @Override public String state() { return "running"; }
+            @Override public boolean init(String name) { return true; }
+            @Override public boolean start() { return true; }
+            @Override public boolean stop() { return true; }
+        };
+        assertSame(dashboard, dashboard.opModeControl(fake));
+        assertSame(fake, dashboard.opModes());
+        assertNull(dashboard.ftcOpModes());
+
+        // Null restores the default FTC control.
+        dashboard.opModeControl(null);
+        assertNotNull(dashboard.ftcOpModes());
+        assertSame(dashboard.ftcOpModes(), dashboard.opModes());
     }
 }

@@ -120,7 +120,10 @@ public final class UtilDashboard implements DashboardContext {
     // read that same instance or injected telemetry never appears.
     private final DashboardTelemetry telemetry = DashboardTelemetry.shared();
     private final GraphRegistry graphs = new GraphRegistry();
-    private final FtcOpModeControl opModes = new FtcOpModeControl();
+    // Volatile + replaceable via opModeControl(...) so the desktop
+    // simulator (tools/dashboard-sim) and tests can substitute a fake
+    // OpMode list/state for the real robot one.
+    private volatile OpModeControl opModes = new FtcOpModeControl();
     private final PageControl pageControl = new PageControlImpl();
 
     private int port = DashboardServer.DEFAULT_PORT;
@@ -488,9 +491,29 @@ public final class UtilDashboard implements DashboardContext {
         return opModes;
     }
 
-    /** The concrete FTC OpMode control behind {@link #opModes()}. */
+    /**
+     * The concrete FTC OpMode control behind {@link #opModes()}, or
+     * {@code null} if a custom control was installed with
+     * {@link #opModeControl(OpModeControl)}.
+     */
     public FtcOpModeControl ftcOpModes() {
-        return opModes;
+        OpModeControl current = opModes;
+        return current instanceof FtcOpModeControl
+                ? (FtcOpModeControl) current : null;
+    }
+
+    /**
+     * Replaces the OpMode control (default: {@link FtcOpModeControl}
+     * over the robot's OpMode manager). For the desktop simulator
+     * ({@code tools/dashboard-sim}) and tests, which substitute a fake
+     * OpMode list/state; robot code normally never calls this. Passing
+     * {@code null} restores the default FTC control. Safe to call
+     * before or after {@link #start()}; connected browsers are pushed
+     * the new state on the next broadcast tick.
+     */
+    public UtilDashboard opModeControl(OpModeControl control) {
+        opModes = control == null ? new FtcOpModeControl() : control;
+        return this;
     }
 
     @Override

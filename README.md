@@ -68,6 +68,8 @@ FTC-facing code:
 
   **Current status:** the dashboard is opt-in and has no authentication; any client that can reach it can view telemetry, edit runtime config, control OpModes, and access log files. Config edits are in memory and are not saved to disk or source code. Use only on a trusted robot network and follow the current FTC game manual and event rules before enabling it at a competition.
 
+  **Desktop simulator:** `bash tools/dashboard-sim/run.sh` runs the real dashboard server on a desktop JVM with mock OpModes/telemetry/config/graph/logcat/log files/battery (via `opModeControl(...)` with a fake control), for checking the web UI without a robot. It is not part of any published artifact.
+
 ## BehaviorArchitectures plan
 
 FTCUtils is intended to eventually replace BehaviorArchitectures' `util` module: BA's modules would depend on FTCUtils (`api(...)`) and BA's `util` would be deleted. The pieces are already in place:
