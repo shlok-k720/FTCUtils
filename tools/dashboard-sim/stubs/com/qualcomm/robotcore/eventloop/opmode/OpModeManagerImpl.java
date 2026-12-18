@@ -6,6 +6,10 @@ package com.qualcomm.robotcore.eventloop.opmode;
 public class OpModeManagerImpl {
     public static final String DEFAULT_OP_MODE_NAME = "$Stop$Robot$";
 
+    public OpMode getActiveOpMode() {
+        return null;
+    }
+
     public String getActiveOpModeName() {
         return DEFAULT_OP_MODE_NAME;
     }

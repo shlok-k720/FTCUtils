@@ -143,7 +143,7 @@ class DriverStationTest {
     }
 
     @Test
-    void panelsAreTheFiveBuiltInsInDisplayOrder() {
+    void panelsAreTheSixBuiltInsInDisplayOrder() {
         DriverStationPage page = new DriverStationPage();
         try {
             assertEquals("driverstation", page.id());
@@ -156,7 +156,7 @@ class DriverStationTest {
             }
             assertEquals(DriverStationPage.PANEL_IDS, ids);
             assertEquals(Arrays.asList("opmodes", "telemetry", "graph",
-                    "config", "logcat"), ids);
+                    "config", "logcat", "gamepad"), ids);
             assertNotNull(page.panel("config"));
             assertNull(page.panel("logger"));
             assertTrue(page.hasPanel("logcat"));

@@ -25,6 +25,8 @@ import java.util.List;
  * +------------------+------------------+
  * | Logcat (full width)                 |
  * +-------------------------------------+
+ * | Gamepads (full width)               |
+ * +-------------------------------------+
  * </pre>
  *
  * On narrow screens the grid collapses to one column. Unless
@@ -36,7 +38,7 @@ import java.util.List;
  * <p>Each panel is the same component class that used to be a
  * standalone default page ({@link OpModePage},
  * {@link TelemetryPage}, {@link GraphPage}, {@link ConfigPage},
- * {@link LogcatPage}); they keep working if added directly
+ * {@link LogcatPage}, {@link GamepadPage}); they keep working if added directly
  * with {@code addPage(...)}, but by default they only appear
  * here. Panel APIs nest under this page —
  * {@code /api/page/driverstation/<panel>/...} behaves exactly
@@ -48,12 +50,13 @@ public class DriverStationPage extends PanelPageGroup {
 
     /** Panel ids in display order. */
     public static final List<String> PANEL_IDS = Collections.unmodifiableList(
-            Arrays.asList("opmodes", "telemetry", "graph", "config", "logcat"));
+            Arrays.asList("opmodes", "telemetry", "graph", "config", "logcat",
+                    "gamepad"));
 
-    /** The five built-in panels in the default grid. */
+    /** The six built-in panels in the default grid. */
     public DriverStationPage() {
         this(new OpModePage(), new TelemetryPage(), new GraphPage(),
-                new ConfigPage(), new LogcatPage());
+                new ConfigPage(), new LogcatPage(), new GamepadPage());
     }
 
     /**
@@ -63,7 +66,7 @@ public class DriverStationPage extends PanelPageGroup {
      */
     public DriverStationPage(Page... panels) {
         super("driverstation", "DriverStation");
-        description("OpModes, telemetry, graph, config, and logcat on one page.");
+        description("OpModes, telemetry, graph, config, logcat, and gamepads on one page.");
         order(10);
         columns(2);
         if (panels == null || panels.length == 0) {
@@ -73,7 +76,7 @@ public class DriverStationPage extends PanelPageGroup {
         for (Page panel : panels) {
             add(panel);
         }
-        int extraRow = 3;
+        int extraRow = 4;
         int extraColumn = 0;
         for (Page panel : panels) {
             if ("opmodes".equals(panel.id())) {
@@ -86,6 +89,8 @@ public class DriverStationPage extends PanelPageGroup {
                 place(panel, 1, 1);
             } else if ("logcat".equals(panel.id())) {
                 place(panel, 2, 0, 1, 2);
+            } else if ("gamepad".equals(panel.id())) {
+                place(panel, 3, 0, 1, 2);
             } else {
                 place(panel, extraRow, extraColumn);
                 extraColumn++;

@@ -9,6 +9,9 @@ import com.rmsftc.utils.ftc.dashboard.SplitPageGroup;
 import com.rmsftc.utils.ftc.dashboard.TabPageGroup;
 import com.rmsftc.utils.ftc.dashboard.pages.ConfigPage;
 import com.rmsftc.utils.ftc.dashboard.pages.DriverStationPage;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.hardware.Gamepad;
+import com.rmsftc.utils.ftc.dashboard.pages.GamepadPage;
 import com.rmsftc.utils.ftc.dashboard.pages.GraphPage;
 import com.rmsftc.utils.ftc.dashboard.pages.LogcatPage;
 import com.rmsftc.utils.ftc.dashboard.pages.OpModePage;
@@ -158,11 +161,43 @@ public final class DashboardSim {
         // whose Logcat panel reads a fake logcat process printing
         // threadtime lines from many tags/pids, like the real
         // stream (SDK, user code, System.out, FTCUtils Logger).
+        // Mock active OpMode + physical gamepads. A thread copies
+        // the physical pads into the OpMode's gamepad fields every
+        // 50 ms, exactly like the SDK — so browser control merging
+        // (VirtualGamepad.copy) is exercised for real.
+        OpMode mockOpMode = new OpMode();
+        Gamepad physical1 = new Gamepad();
+        Gamepad physical2 = new Gamepad();
+        Thread padThread = new Thread(() -> {
+            long start = System.currentTimeMillis();
+            while (true) {
+                double t = (System.currentTimeMillis() - start) / 1000.0;
+                physical1.left_stick_x = (float) (0.6 * Math.sin(t / 2.0));
+                physical1.left_stick_y = (float) (0.6 * Math.cos(t / 2.0));
+                physical1.right_trigger =
+                        (float) (0.5 + 0.5 * Math.sin(t));
+                physical1.a = ((int) t) % 4 == 0;
+                physical2.right_stick_x =
+                        (float) (0.8 * Math.sin(t / 3.0));
+                physical2.dpad_up = ((int) t) % 5 == 0;
+                mockOpMode.gamepad1.copy(physical1);
+                mockOpMode.gamepad2.copy(physical2);
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "sim-gamepads");
+        padThread.setDaemon(true);
+        padThread.start();
+
         dashboard.addPage(new DriverStationPage(
                 new OpModePage(), new TelemetryPage(), new GraphPage(),
                 new ConfigPage(),
                 new LogcatPage(LogcatPage.DEFAULT_CAPACITY,
-                        "/bin/sh", "-c", FAKE_LOGCAT)));
+                        "/bin/sh", "-c", FAKE_LOGCAT),
+                new GamepadPage(() -> mockOpMode)));
 
         // A custom panel group + a sequential group, to eyeball
         // the generic PageGroup layouts (drag handles, grid,
