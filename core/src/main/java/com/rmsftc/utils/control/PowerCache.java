@@ -39,7 +39,7 @@ package com.rmsftc.utils.control;
  * motor.
  */
 public class PowerCache {
-    /** Default write threshold: powers within 0.001 of the last write are skipped. */
+    /** Default write threshold: powers within 0.01 of the last write are skipped. */
     public static final double DEFAULT_EPSILON = 0.01;
 
     private final double epsilon;
