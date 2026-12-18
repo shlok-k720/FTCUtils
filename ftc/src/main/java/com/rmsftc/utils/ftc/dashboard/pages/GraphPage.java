@@ -8,6 +8,10 @@ import com.rmsftc.utils.ftc.dashboard.Response;
 import java.util.Locale;
 
 /**
+ * A DriverStation panel (also usable as a standalone page if
+ * added directly; by default it only appears inside
+ * {@link DriverStationPage}).
+ *
  * Plotting for numeric series the robot code records through
  * {@code context().graphs()} (shooter RPM, heading error, loop
  * time, ...). The graph registry owns the samples and the wire
@@ -16,9 +20,9 @@ import java.util.Locale;
  *
  * <p>API:
  * <ul>
- *   <li>{@code GET /api/page/graph/data} —
+ *   <li>{@code GET /api/page/driverstation/graph/data} —
  *       {@code context().graphs().toJson()}</li>
- *   <li>{@code POST /api/page/graph/clear} —
+ *   <li>{@code POST /api/page/driverstation/graph/clear} —
  *       {@code context().graphs().clear()} (one series with
  *       {@code ?name=...} / {@code {"name":...}}), answering with
  *       the fresh payload and broadcasting it as {@code "graph"}.
@@ -107,7 +111,7 @@ public class GraphPage extends Page {
             path = path.substring(slash + 1);
         }
         String route = path.toLowerCase(Locale.ROOT);
-        // A full /api/page/graph root path is the data route too.
+        // A full /api/page/driverstation/graph root path is the data route too.
         return "graph".equals(route) ? "" : route;
     }
 }

@@ -37,9 +37,12 @@ public abstract class Page {
      * by {@link UtilDashboard#addPage(Page)}). Must be unique per
      * dashboard and must return the same value every call — return a
      * constant, not a field that changes. The default pages use
-     * {@code home}, {@code opmodes}, {@code telemetry}, {@code logcat},
-     * {@code config}, {@code graph}, and {@code logger}; reusing one of
-     * those ids replaces that default page.
+     * {@code home}, {@code driverstation}, and {@code logger};
+     * reusing one of those ids replaces that default page. The
+     * DriverStation panels keep their old ids ({@code opmodes},
+     * {@code telemetry}, {@code graph}, {@code config},
+     * {@code logcat}) inside that page, so adding a page with one of
+     * those ids adds a standalone page next to the DriverStation.
      */
     public abstract String id();
 
@@ -58,9 +61,9 @@ public abstract class Page {
 
     /**
      * Sidebar sort key; lower sorts first, ties keep insertion order.
-     * The default pages use 0–60 in steps of 10, so the default here
-     * (100) puts custom pages after them; override with e.g. 25 to sit
-     * between two default pages.
+     * The default pages use 0 (home), 10 (driverstation), and 60
+     * (logger), so the default here (100) puts custom pages after
+     * them; override with e.g. 25 to sit between two default pages.
      */
     public int order() {
         return 100;
@@ -114,6 +117,18 @@ public abstract class Page {
     /** Called by the dashboard when the page is added. Do not call directly. */
     public final void attach(DashboardContext context) {
         this.context = context;
+        onAttach();
+    }
+
+    /**
+     * Called after {@link #attach} stored the context, so
+     * {@link #context()} is usable here. Override to register
+     * anything that needs the dashboard (a log sink that broadcasts,
+     * child panels to attach). Must be idempotent — a page can be
+     * attached again after a detach — and must not throw. Default:
+     * no-op.
+     */
+    public void onAttach() {
     }
 
     /**
@@ -129,10 +144,11 @@ public abstract class Page {
     }
 
     /**
-     * Dashboard-side detach: clears the context, then runs
-     * {@link #onDetach()}. Do not call directly.
+     * Dashboard-side detach: runs {@link #onDetach()}, then clears
+     * the context. Do not call directly (composite pages such as the
+     * DriverStation detach their panels this way).
      */
-    final void detach() {
+    public final void detach() {
         try {
             onDetach();
         } finally {
@@ -150,8 +166,8 @@ public abstract class Page {
         return context;
     }
 
-    /** True once {@link #attach} has run. */
-    protected final boolean hasContext() {
+    /** True once {@link #attach} has run (and not since detached). */
+    public final boolean hasContext() {
         return context != null;
     }
 

@@ -8,12 +8,16 @@ import com.rmsftc.utils.ftc.dashboard.Response;
 import java.util.Locale;
 
 /**
+ * A DriverStation panel (also usable as a standalone page if
+ * added directly; by default it only appears inside
+ * {@link DriverStationPage}).
+ *
  * Live telemetry: whatever the robot code published through
  * {@code context().telemetry()}. Read-only — publishing stays in
  * robot code. Rendered by the web UI itself (built-in page type),
  * so {@link #html()} stays empty.
  *
- * <p>API: {@code GET /api/page/telemetry/data} returns
+ * <p>API: {@code GET /api/page/driverstation/telemetry/data} returns
  * {@code context().telemetry().toJson()}.
  */
 public class TelemetryPage extends Page {
@@ -77,7 +81,7 @@ public class TelemetryPage extends Page {
             path = path.substring(slash + 1);
         }
         String route = path.toLowerCase(Locale.ROOT);
-        // A full /api/page/telemetry root path is the data route too.
+        // A full /api/page/driverstation/telemetry root path is the data route too.
         return "telemetry".equals(route) ? "" : route;
     }
 }

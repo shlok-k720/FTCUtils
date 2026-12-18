@@ -436,7 +436,7 @@ class DashboardProtocolTest {
         String host = "127.0.0.1:" + port;
         // A random website POSTing robot actions through the browser.
         assertEquals(403, statusOf(http(port,
-                "POST /api/page/opmodes/start HTTP/1.1\r\nHost: " + host + "\r\n"
+                "POST /api/page/driverstation/opmodes/start HTTP/1.1\r\nHost: " + host + "\r\n"
                         + "Origin: http://evil.example\r\n"
                         + "Content-Length: 0\r\n\r\n")));
         assertEquals(403, statusOf(http(port,

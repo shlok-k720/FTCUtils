@@ -1,12 +1,8 @@
 package com.rmsftc.utils.ftc.dashboard;
 
 import com.rmsftc.utils.ftc.dashboard.logger.LoggerPage;
-import com.rmsftc.utils.ftc.dashboard.pages.ConfigPage;
-import com.rmsftc.utils.ftc.dashboard.pages.GraphPage;
+import com.rmsftc.utils.ftc.dashboard.pages.DriverStationPage;
 import com.rmsftc.utils.ftc.dashboard.pages.HomePage;
-import com.rmsftc.utils.ftc.dashboard.pages.LogcatPage;
-import com.rmsftc.utils.ftc.dashboard.pages.OpModePage;
-import com.rmsftc.utils.ftc.dashboard.pages.TelemetryPage;
 import com.rmsftc.utils.logger.Logger;
 
 import java.io.File;
@@ -24,9 +20,10 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * A web dashboard for the robot: OpMode control, live telemetry, logcat,
- * editable config, graphs, and log downloads, served from the Control
- * Hub on port {@value DashboardServer#DEFAULT_PORT} by default.
+ * A web dashboard for the robot, served from the Control Hub on port
+ * {@value DashboardServer#DEFAULT_PORT} by default. The default pages
+ * are Home, DriverStation (OpMode control, live telemetry, graph,
+ * editable config, and logcat as panels on one page), and Log Files.
  *
  * <pre>{@code
  * UtilDashboard dashboard = UtilDashboard.create()
@@ -44,8 +41,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Custom pages extend {@link Page} and are added with
  * {@link #addPage(Page)}; {@link #homePage(Page)} also makes a page the
- * one shown at {@code /}. If {@link #start()} is called with no pages,
- * the default pages are added automatically.
+ * one shown at {@code /}. The DriverStation panel classes
+ * ({@code OpModePage}, {@code TelemetryPage}, {@code GraphPage},
+ * {@code ConfigPage}, {@code LogcatPage}) can also be added directly
+ * if a standalone page is wanted next to the DriverStation. If
+ * {@link #start()} is called with no pages, the default pages are
+ * added automatically.
  *
  * <p>While running, a daemon ticker broadcasts telemetry, graph, and
  * OpMode state to connected browsers every
@@ -61,7 +62,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p><b>Lifecycle:</b> unlike FTC Dashboard / Panels, this is not an
  * always-on service — nothing is served until {@link #start()}, and
  * {@link #stop()} ends it. If you start it inside an OpMode and stop it
- * when that OpMode ends, the dashboard (including the OpModes page) is
+ * when that OpMode ends, the dashboard (including the DriverStation) is
  * only reachable while that OpMode runs. A fresh {@link #create()}
  * starts with empty page, config, and graph registries; dashboard
  * telemetry is shared and is not automatically cleared. To init/start
@@ -332,9 +333,10 @@ public final class UtilDashboard implements DashboardContext {
 
     /**
      * Adds a page (replacing any page with the same id — so a custom page
-     * with id {@code "config"}, {@code "telemetry"}, etc. replaces that
-     * default page, and calling {@link #addDefaultPages()} afterwards
-     * would replace yours; the replaced page gets
+     * with id {@code "driverstation"} replaces that default page, while
+     * one with a panel id such as {@code "config"} adds a standalone
+     * page next to it; calling {@link #addDefaultPages()} afterwards
+     * would replace a same-id page of yours; the replaced page gets
      * {@link Page#onDetach()}) and attaches this dashboard as its
      * {@link DashboardContext}. Safe to call while running.
      *
@@ -433,8 +435,9 @@ public final class UtilDashboard implements DashboardContext {
     }
 
     /**
-     * Adds the built-in pages: home, OpModes, telemetry, logcat, config,
-     * graph, and logger (listing {@link #logDirectory(File)}).
+     * Adds the built-in pages: Home, DriverStation (OpModes,
+     * Telemetry, Graph, Config, and Logcat panels on one page), and
+     * Log Files (listing {@link #logDirectory(File)}).
      */
     public UtilDashboard addDefaultPages() {
         File dir;
@@ -450,11 +453,7 @@ public final class UtilDashboard implements DashboardContext {
             logDirectory(logDir);
         }
         addPage(new HomePage());
-        addPage(new OpModePage());
-        addPage(new TelemetryPage());
-        addPage(new LogcatPage());
-        addPage(new ConfigPage());
-        addPage(new GraphPage());
+        addPage(new DriverStationPage());
         File dir;
         synchronized (lock) {
             dir = logDirectory;
@@ -885,8 +884,11 @@ public final class UtilDashboard implements DashboardContext {
     /**
      * Routes an inbound WebSocket message: {@code {"type":"navigate",
      * "page":"<id>"}} navigates all browsers; {@code {"page":"<id>", …}}
-     * goes to that page's {@link Page#onMessage(String)}; anything else
-     * is offered to every page.
+     * goes to that page's {@link Page#onMessage(String)} (a
+     * DriverStation panel id such as {@code "opmodes"} reaches that
+     * panel when no standalone page has the id; use
+     * {@code {"page":"driverstation","panel":"opmodes", …}} to be
+     * explicit); anything else is offered to every page.
      */
     public void onWsMessage(String message) {
         if (message == null || message.trim().isEmpty()) {
@@ -916,6 +918,17 @@ public final class UtilDashboard implements DashboardContext {
         }
         if (pageId != null) {
             Page page = pageControl.page(pageId);
+            if (page == null) {
+                // Old panel addressing ({"page":"opmodes",...}): with
+                // no standalone page of that id, the DriverStation
+                // panel of that name takes it.
+                Page driverStation = pageControl.page("driverstation");
+                if (driverStation instanceof DriverStationPage
+                        && ((DriverStationPage) driverStation)
+                                .hasPanel(pageId)) {
+                    page = driverStation;
+                }
+            }
             if (page != null) {
                 page.onMessage(message);
                 return;

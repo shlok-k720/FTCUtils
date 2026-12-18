@@ -8,6 +8,10 @@ import com.rmsftc.utils.ftc.dashboard.Response;
 import java.util.Locale;
 
 /**
+ * A DriverStation panel (also usable as a standalone page if
+ * added directly; by default it only appears inside
+ * {@link DriverStationPage}).
+ *
  * Live configuration editing, FTC Dashboard style. The config
  * registry ({@code context().config()}) owns the variables, their
  * validation/clamping, and the wire format; this page is a thin
@@ -15,9 +19,9 @@ import java.util.Locale;
  * type), so {@link #html()} stays empty.
  *
  * <ul>
- *   <li>{@code GET /api/page/config/data} —
+ *   <li>{@code GET /api/page/driverstation/config/data} —
  *       {@code context().config().toJson()}</li>
- *   <li>{@code POST /api/page/config/set} with
+ *   <li>{@code POST /api/page/driverstation/config/set} with
  *       {@code {"group":...,"name":...,"value":...}} — delegated
  *       untouched to {@code context().config().handleApi(request)},
  *       as is anything else, so the registry's routes work through
@@ -93,7 +97,7 @@ public class ConfigPage extends Page {
             path = path.substring(slash + 1);
         }
         String route = path.toLowerCase(Locale.ROOT);
-        // A full /api/page/config root path is the data route too.
+        // A full /api/page/driverstation/config root path is the data route too.
         return "config".equals(route) ? "" : route;
     }
 }

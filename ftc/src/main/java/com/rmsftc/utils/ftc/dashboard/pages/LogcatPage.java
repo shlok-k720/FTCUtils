@@ -21,6 +21,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
+ * A DriverStation panel (also usable as a standalone page if
+ * added directly; by default it only appears inside
+ * {@link DriverStationPage}).
+ *
  * A scrolling log view fed by the core {@link Logger} bus: it
  * registers a {@link Logger.TypedSink} that buffers the most
  * recent lines (the same events telemetry/logcat/file sinks
@@ -37,7 +41,7 @@ import java.util.Locale;
  *
  * <p>API:
  * <ul>
- *   <li>{@code GET /api/page/logcat/data} —
+ *   <li>{@code GET /api/page/driverstation/logcat/data} —
  *       {@code {"lines":[...],"source":"buffer"}} from the buffer.
  *       With {@code ?source=logcat} it instead shells out to
  *       {@code logcat -d -t 200}, which also catches Android/runtime
@@ -48,7 +52,7 @@ import java.util.Locale;
  *       exit) does it fall back to the buffer, marked
  *       {@code "source":"buffer"}, so empty and unavailable are
  *       distinguishable.</li>
- *   <li>{@code POST /api/page/logcat/clear} — empties the buffer.</li>
+ *   <li>{@code POST /api/page/driverstation/logcat/clear} — empties the buffer.</li>
  * </ul>
  * The WebSocket message {@code "clear"} does the same as the POST.
  * Each new line is also pushed live as a {@code "logcat"} WebSocket
@@ -98,6 +102,7 @@ public class LogcatPage extends Page {
     }
 
     /** Starts buffering Logger events. Idempotent. */
+    @Override
     public synchronized void onAttach() {
         if (sink != null) {
             return;
@@ -338,7 +343,7 @@ public class LogcatPage extends Page {
             path = path.substring(slash + 1);
         }
         String route = path.toLowerCase(Locale.ROOT);
-        // A full /api/page/logcat root path is the data route too.
+        // A full /api/page/driverstation/logcat root path is the data route too.
         return "logcat".equals(route) ? "" : route;
     }
 }

@@ -2,6 +2,7 @@ package com.rmsftc.utils.ftc.dashboard;
 
 import com.rmsftc.utils.ftc.dashboard.logger.LoggerPage;
 import com.rmsftc.utils.ftc.dashboard.pages.ConfigPage;
+import com.rmsftc.utils.ftc.dashboard.pages.DriverStationPage;
 import com.rmsftc.utils.ftc.dashboard.pages.GraphPage;
 import com.rmsftc.utils.ftc.dashboard.pages.HomePage;
 import com.rmsftc.utils.ftc.dashboard.pages.LogcatPage;
@@ -55,12 +56,18 @@ class PagesTest {
     private static List<Page> defaultPages() {
         return Arrays.<Page>asList(
                 new HomePage(),
+                new DriverStationPage(),
+                new LoggerPage(new File("logs")));
+    }
+
+    /** The DriverStation panels, still usable as standalone pages. */
+    private static List<Page> panelPages() {
+        return Arrays.<Page>asList(
                 new OpModePage(),
                 new TelemetryPage(),
-                new LogcatPage(),
-                new ConfigPage(),
                 new GraphPage(),
-                new LoggerPage(new File("logs")));
+                new ConfigPage(),
+                new LogcatPage());
     }
 
     /** Recording OpMode control + real registries behind the context. */
@@ -175,8 +182,7 @@ class PagesTest {
     @Test
     void idsAndTitlesAreStableAndUnique() {
         List<String> expected = Arrays.asList(
-                "home", "opmodes", "telemetry", "logcat",
-                "config", "graph", "logger");
+                "home", "driverstation", "logger");
         Set<String> seen = new HashSet<>();
         List<Page> pages = defaultPages();
         assertEquals(expected.size(), pages.size());
@@ -195,6 +201,12 @@ class PagesTest {
         // from /api/page/<id>/data and leave html() empty.
         for (Page page : defaultPages()) {
             assertEquals("", page.html(), page.id());
+        }
+        for (Page page : panelPages()) {
+            assertEquals("", page.html(), page.id());
+            assertFalse(page.title().isEmpty(), page.id());
+            assertFalse(page.description().isEmpty(), page.id());
+            page.onDetach();
         }
     }
 

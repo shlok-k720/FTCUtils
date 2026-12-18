@@ -9,6 +9,10 @@ import com.rmsftc.utils.ftc.dashboard.Response;
 import java.util.Locale;
 
 /**
+ * A DriverStation panel (also usable as a standalone page if
+ * added directly; by default it only appears inside
+ * {@link DriverStationPage}).
+ *
  * Lists the robot's OpModes and drives the active one, the way the
  * FTC Dashboard OpMode panel does: pick a name, Init, Start, Stop.
  * All state lives in {@code context().opModes()}; this page only
@@ -17,13 +21,13 @@ import java.util.Locale;
  *
  * <p>API:
  * <ul>
- *   <li>{@code GET /api/page/opmodes/data} —
+ *   <li>{@code GET /api/page/driverstation/opmodes/data} —
  *       {@code context().opModes().toJson()}</li>
- *   <li>{@code POST /api/page/opmodes/init} — body
+ *   <li>{@code POST /api/page/driverstation/opmodes/init} — body
  *       {@code {"name":"RedAuto"}} (or {@code ?name=RedAuto}, or the
  *       bare name as the body)</li>
- *   <li>{@code POST /api/page/opmodes/start} /
- *       {@code POST /api/page/opmodes/stop}</li>
+ *   <li>{@code POST /api/page/driverstation/opmodes/start} /
+ *       {@code POST /api/page/driverstation/opmodes/stop}</li>
  * </ul>
  * Actions answer with the fresh {@code data} payload and broadcast
  * it as an {@code "opmode"} message so other clients update too.
@@ -207,7 +211,7 @@ public class OpModePage extends Page {
             path = path.substring(slash + 1);
         }
         String route = path.toLowerCase(Locale.ROOT);
-        // A full /api/page/opmodes root path is the data route too.
+        // A full /api/page/driverstation/opmodes root path is the data route too.
         return "opmodes".equals(route) ? "" : route;
     }
 }
