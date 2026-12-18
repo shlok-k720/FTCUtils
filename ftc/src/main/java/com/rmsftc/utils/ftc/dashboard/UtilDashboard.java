@@ -67,7 +67,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * starts with empty page, config, and graph registries; dashboard
  * telemetry is shared and is not automatically cleared. To init/start
  * OpModes from the browser, start the dashboard once, outside any single
- * OpMode, and leave it running.
+ * OpMode, and leave it running. Several dashboards may serve at once
+ * on different ports; starting one on a port another dashboard is
+ * serving stops only that dashboard. {@link #start()} and
+ * {@link #stop()} are thread-safe and serialized.
  *
  * <p><b>Safety:</b> there is no password. Anyone who can reach the robot
  * on the network can view telemetry, edit config values, init/start/stop
@@ -94,8 +97,19 @@ public final class UtilDashboard implements DashboardContext {
     public static final String DEFAULT_LOG_DIRECTORY = "/sdcard/FIRST/logs";
 
     private static volatile UtilDashboard instance;
-    // The dashboard currently serving, which may differ from instance after create().
-    private static volatile UtilDashboard serving;
+    // Serializes every dashboard's start()/stop() transition, so two
+    // threads (or two dashboards racing for one port) cannot interleave
+    // a takeover/bind/stop halfway. Reentrant, so start() may stop the
+    // previous dashboard on its port while holding it. Lock order is
+    // lifecycle lock -> instance lock; no instance-lock holder calls
+    // start()/stop(), so the order is never inverted.
+    private static final Object LIFECYCLE_LOCK = new Object();
+    // Dashboards currently serving, keyed by bound port. Guarded by
+    // LIFECYCLE_LOCK. Several dashboards may serve at once on different
+    // ports; starting one on an occupied port stops only the dashboard
+    // on that port.
+    private static final Map<Integer, UtilDashboard> servingByPort =
+            new LinkedHashMap<Integer, UtilDashboard>();
 
     private final Object lock = new Object();
     private final LinkedHashMap<String, Page> pagesById =
@@ -522,77 +536,145 @@ public final class UtilDashboard implements DashboardContext {
     /**
      * Starts serving. Adds the default pages first if none were added.
      * No-op if already running. Another UtilDashboard still serving on
-     * the same port is stopped first. Bind failures (port held by
-     * another app) are logged rather than thrown, so callers need no
-     * try/catch in OpMode code; use {@link #isRunning()} to confirm.
+     * the same port is stopped first; dashboards serving on other
+     * ports are left running, so several dashboards can serve at once
+     * on different ports. Bind failures (port held by another app) are
+     * logged rather than thrown, so callers need no try/catch in
+     * OpMode code; use {@link #isRunning()} to confirm.
+     *
+     * <p>Thread-safe: start/stop transitions are serialized across all
+     * dashboards, so concurrent calls take effect one at a time in
+     * some order — never a double-bind or a half-started server.
      */
     public UtilDashboard start() {
-        int wantedPort;
-        synchronized (lock) {
-            if (server != null && server.isRunning()) {
+        // The whole transition (takeover stop, bind, registration)
+        // runs under LIFECYCLE_LOCK: a concurrent start()/stop() on
+        // this or another dashboard waits, then sees the finished
+        // state instead of racing the bind.
+        synchronized (LIFECYCLE_LOCK) {
+            int wantedPort;
+            synchronized (lock) {
+                if (server != null && server.isRunning()) {
+                    return this;
+                }
+                wantedPort = port;
+            }
+            if (wantedPort != 0) {
+                UtilDashboard previous = servingByPort.get(wantedPort);
+                if (previous != null && previous != this) {
+                    // Stop only the dashboard on this port; its stop()
+                    // unregisters it. Dashboards on other ports keep
+                    // serving.
+                    previous.stop();
+                }
+            }
+            synchronized (lock) {
+                if (server != null && server.isRunning()) {
+                    return this;
+                }
+                if (server != null) {
+                    // A previous server that died without stop():
+                    // clear it (and its registry entry/ticker) so the
+                    // fresh bind below is the only generation.
+                    stopLocked();
+                }
+                if (pagesById.isEmpty()) {
+                    // Releasing the lock is unnecessary: addPage re-enters it.
+                    addDefaultPages();
+                }
+                if (homePageId == null && !pagesById.isEmpty()) {
+                    homePageId = pagesById.containsKey("home")
+                            ? "home" : pagesById.keySet().iterator().next();
+                }
+                DashboardServer newServer = new DashboardServer(port, serverHandler);
+                IOException bindFailure = null;
+                // Brief retry: after a takeover stop (or a stop/start
+                // cycle) the old listener's port can take a moment to
+                // become bindable again even though close() returned,
+                // so an immediate bind can fail spuriously. A port
+                // genuinely held by another app still fails, just
+                // after this short grace period.
+                long deadline = System.nanoTime()
+                        + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(500);
+                while (true) {
+                    try {
+                        newServer.start();
+                        bindFailure = null;
+                        break;
+                    } catch (IOException e) {
+                        bindFailure = e;
+                        if (System.nanoTime() >= deadline) {
+                            break;
+                        }
+                        try {
+                            Thread.sleep(25);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
+                if (bindFailure != null) {
+                    Logger.warn("UtilDashboard",
+                            "could not bind port " + port + ": "
+                                    + bindFailure.getMessage());
+                    return this;
+                }
+                server = newServer;
+                lastBroadcast.clear();
+                tickerFailureLogged.set(false);
+                instance = this;
+                // Keyed by the bound port, so port(0) dashboards are
+                // registered under their ephemeral port and a later
+                // start() on that exact port takes over correctly.
+                servingByPort.put(newServer.getPort(), this);
+                startTickerLocked();
                 return this;
             }
-            wantedPort = port;
-        }
-        // Outside this.lock: stop() takes the other dashboard's lock.
-        UtilDashboard previous = serving;
-        if (previous != null && previous != this && wantedPort != 0
-                && previous.isRunning() && previous.getPort() == wantedPort) {
-            previous.stop();
-        }
-        synchronized (lock) {
-            if (server != null && server.isRunning()) {
-                return this;
-            }
-            if (pagesById.isEmpty()) {
-                // Release the lock is unnecessary: addPage re-enters it.
-                addDefaultPages();
-            }
-            if (homePageId == null && !pagesById.isEmpty()) {
-                homePageId = pagesById.containsKey("home")
-                        ? "home" : pagesById.keySet().iterator().next();
-            }
-            DashboardServer newServer = new DashboardServer(port, serverHandler);
-            try {
-                newServer.start();
-            } catch (IOException e) {
-                Logger.warn("UtilDashboard",
-                        "could not bind port " + port + ": " + e.getMessage());
-                return this;
-            }
-            server = newServer;
-            lastBroadcast.clear();
-            tickerFailureLogged.set(false);
-            instance = this;
-            serving = this;
-            startTickerLocked();
-            return this;
         }
     }
 
-    /** Stops serving and disconnects browsers. Safe to call when stopped. */
+    /**
+     * Stops serving and disconnects browsers. Safe to call when
+     * stopped, and from any thread: it is serialized with
+     * {@link #start()}, so it either runs before a concurrent start
+     * (which then binds cleanly) or after it (stopping that server) —
+     * never halfway through one.
+     */
     public UtilDashboard stop() {
-        // The lock is held through server.stop() so a concurrent
-        // start() cannot try to bind the port while the old server
-        // still holds it. stop() itself only closes sockets (the
-        // disconnect callbacks run on connection threads), so this
-        // cannot deadlock against them.
-        synchronized (lock) {
-            DashboardServer current = server;
-            server = null;
-            Thread currentTicker = ticker;
-            ticker = null;
-            if (currentTicker != null) {
-                currentTicker.interrupt();
-            }
-            if (current != null) {
-                current.stop();
-            }
-            if (serving == this) {
-                serving = null;
+        synchronized (LIFECYCLE_LOCK) {
+            synchronized (lock) {
+                stopLocked();
             }
         }
         return this;
+    }
+
+    /**
+     * Stops the current server generation and unregisters this
+     * dashboard. Caller must hold LIFECYCLE_LOCK and {@code lock}.
+     * server.stop() only closes sockets (disconnect callbacks run on
+     * connection threads), so holding the locks through it cannot
+     * deadlock against them, and no concurrent start() can try to
+     * bind the port while the old server still holds it.
+     */
+    private void stopLocked() {
+        DashboardServer current = server;
+        server = null;
+        Thread currentTicker = ticker;
+        ticker = null;
+        if (currentTicker != null) {
+            currentTicker.interrupt();
+        }
+        if (current != null) {
+            current.stop();
+            // Remove only our own entry: a successor may already be
+            // registered on this port, and stopping a stale dashboard
+            // must not unregister (or otherwise disturb) it.
+            if (servingByPort.get(current.getPort()) == this) {
+                servingByPort.remove(current.getPort());
+            }
+        }
     }
 
     public boolean isRunning() {

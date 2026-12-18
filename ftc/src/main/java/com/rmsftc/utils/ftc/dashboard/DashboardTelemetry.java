@@ -78,6 +78,12 @@ public class DashboardTelemetry {
     // forwarded and the real one runs them; running them here too
     // would double-fire).
     private final Map<Object, Runnable> actions = new LinkedHashMap<>();
+    // True on a thread while it is inside update() (running actions or
+    // forwarding to the real telemetry). An action that calls update()
+    // again on the same thread is a no-op instead of recursing until
+    // StackOverflowError: the outer update publishes after all actions
+    // run, so data the action added is included in that frame.
+    private final ThreadLocal<Boolean> updating = new ThreadLocal<>();
 
     /**
      * The shared instance used by the static {@link #inject(Telemetry)}.
@@ -203,12 +209,34 @@ public class DashboardTelemetry {
     }
 
     /**
-     * Snapshots the pending lines for {@link #lines()}/{@link #toJson()}.
-     * If auto-clear is on, the pending lines are then cleared.
+     * Runs capture-only actions, then snapshots the pending lines for
+     * {@link #lines()}/{@link #toJson()}. If auto-clear is on, the
+     * pending lines are then cleared.
+     *
+     * <p>Re-entrant calls are safe: an action that calls
+     * {@code update()} again (directly or through the wrapped
+     * telemetry) does not recurse — the inner call returns true
+     * immediately and the outer call publishes once, including data
+     * the action added. An action that throws, including an
+     * {@link Error}, neither stops the remaining actions nor prevents
+     * the publish.
      *
      * @return true, mirroring {@link Telemetry#update()}
      */
     public boolean update() {
+        if (Boolean.TRUE.equals(updating.get())) {
+            return true;
+        }
+        updating.set(Boolean.TRUE);
+        try {
+            return updateGuarded();
+        } finally {
+            updating.remove();
+        }
+    }
+
+    /** {@link #update()} body; caller holds the re-entrancy guard. */
+    private boolean updateGuarded() {
         List<Runnable> toRun;
         synchronized (lock) {
             toRun = new ArrayList<>(actions.values());
@@ -216,8 +244,9 @@ public class DashboardTelemetry {
         for (Runnable action : toRun) {
             try {
                 action.run();
-            } catch (RuntimeException ignored) {
-                // A telemetry action must not kill the OpMode loop.
+            } catch (RuntimeException | Error ignored) {
+                // A telemetry action must not kill the OpMode loop,
+                // stop later actions, or prevent the publish below.
             }
         }
         publish();
@@ -541,16 +570,25 @@ public class DashboardTelemetry {
                     clearAll();
                     break;
                 case "update": {
-                    if (real == null) return update();
-                    // Forward first, snapshot only on success: if the
-                    // real telemetry throws or declines (returns
-                    // false), the dashboard must not publish a frame
-                    // the Driver Station never showed, and the pending
-                    // lines stay pending for the next update.
-                    Object result = invokeReal(method, args);
-                    if (Boolean.FALSE.equals(result)) return false;
-                    publish();
-                    return result != null ? result : true;
+                    // Re-entrant update from an action the real
+                    // telemetry is running: no-op (see update()); the
+                    // outer call publishes once it returns.
+                    if (Boolean.TRUE.equals(updating.get())) return true;
+                    updating.set(Boolean.TRUE);
+                    try {
+                        if (real == null) return updateGuarded();
+                        // Forward first, snapshot only on success: if the
+                        // real telemetry throws or declines (returns
+                        // false), the dashboard must not publish a frame
+                        // the Driver Station never showed, and the pending
+                        // lines stay pending for the next update.
+                        Object result = invokeReal(method, args);
+                        if (Boolean.FALSE.equals(result)) return false;
+                        publish();
+                        return result != null ? result : true;
+                    } finally {
+                        updating.remove();
+                    }
                 }
                 case "setAutoClear":
                     setAutoClear((Boolean) args[0]);
