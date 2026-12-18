@@ -98,7 +98,7 @@ public class MotorEx {
      * {@link #getAppliedPower()}.
      */
     public double getPower() {
-        return targetPower;
+        return motor.getPower();
     }
 
     /** Alias for {@link #getPower()}, named for what it returns. */
