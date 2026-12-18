@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -42,8 +43,23 @@ public final class Response {
     /** File streamed by the server, or {@code null} for in-memory bodies. */
     final File fileBody;
 
-    /** Bytes the server will send: file length at construction, else body length. */
+    /** Bytes the server will send: file length at construction, else body
+     *  length; -1 for streaming bodies (length unknown, connection close
+     *  ends the body — e.g. an MJPEG camera feed). */
     final long contentLength;
+
+    /** Streaming body writer, or {@code null} for in-memory/file bodies. */
+    final StreamWriter streamWriter;
+
+    /**
+     * Writes a streaming response body. Runs on the connection thread;
+     * return to end the body, throw {@link IOException} (e.g. the client
+     * disconnected mid-stream) to abort it. Flush after each chunk that
+     * should reach the browser promptly (one MJPEG frame, say).
+     */
+    public interface StreamWriter {
+        void write(OutputStream out) throws IOException;
+    }
 
     private final LinkedHashMap<String, String> headers =
             new LinkedHashMap<String, String>();
@@ -53,6 +69,11 @@ public final class Response {
     }
 
     private Response(int status, String contentType, byte[] bodyBytes, File fileBody) {
+        this(status, contentType, bodyBytes, fileBody, null);
+    }
+
+    private Response(int status, String contentType, byte[] bodyBytes,
+                     File fileBody, StreamWriter streamWriter) {
         if (status < 100 || status > 599) {
             throw new IllegalArgumentException(
                     "HTTP status must be 100-599, got " + status);
@@ -62,8 +83,10 @@ public final class Response {
                 : requireHeaderValue("Content-Type", contentType);
         this.bodyBytes = bodyBytes == null ? new byte[0] : bodyBytes;
         this.fileBody = fileBody;
-        this.contentLength = fileBody != null
-                ? fileBody.length() : this.bodyBytes.length;
+        this.streamWriter = streamWriter;
+        this.contentLength = streamWriter != null ? -1
+                : fileBody != null
+                        ? fileBody.length() : this.bodyBytes.length;
     }
 
     /**
@@ -155,6 +178,21 @@ public final class Response {
         Response response = new Response(302, TEXT, "");
         response.header("Location", url == null ? "/" : url);
         return response;
+    }
+
+    /**
+     * A streaming body of unknown length (no Content-Length; the
+     * connection close ends it). For live feeds such as MJPEG:
+     * {@code Response.stream("multipart/x-mixed-replace; boundary=frame",
+     * out -> { ...write frames, flush each... })}. The writer runs on
+     * the connection thread until it returns or the client disconnects
+     * (writes then throw {@link IOException}).
+     */
+    public static Response stream(String contentType, StreamWriter writer) {
+        if (writer == null) {
+            throw new IllegalArgumentException("stream writer must not be null");
+        }
+        return new Response(200, contentType, null, null, writer);
     }
 
     /** Raw bytes with an explicit content type. */
@@ -341,6 +379,6 @@ public final class Response {
 
     @Override
     public String toString() {
-        return status + " " + contentType + " (" + contentLength + " bytes)";
+        return status + " " + contentType + " (" + (contentLength < 0 ? "streaming" : contentLength + " bytes") + ")";
     }
 }

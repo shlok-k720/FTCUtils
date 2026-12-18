@@ -15,7 +15,9 @@ import java.util.List;
  * Log Files stay separate pages; this is one of the three
  * default pages {@code addDefaultPages()} installs.
  *
- * <p>It is a {@link PanelPageGroup} with a two-column grid:
+ * <p>It is a {@link PanelPageGroup} with two independent masonry
+ * columns (Graph the fixed gap under OpModes, Telemetry the
+ * same gap under Config — not row-aligned, no dead space):
  *
  * <pre>
  * +------------------+------------------+
@@ -28,6 +30,11 @@ import java.util.List;
  * | Gamepads (full width)               |
  * +-------------------------------------+
  * </pre>
+ *
+ * Camera pages ({@link LimelightPage}, {@link OpenCvCameraPage})
+ * are not default panels — a robot may have no camera and a
+ * feed costs bandwidth — but passing them in the custom panel
+ * set places them full-width under Gamepads (rows 4 and 5).
  *
  * On narrow screens the grid collapses to one column. Unless
  * locked ({@link #locked(boolean)} or the dashboard-wide
@@ -69,6 +76,7 @@ public class DriverStationPage extends PanelPageGroup {
         description("OpModes, telemetry, graph, config, logcat, and gamepads on one page.");
         order(10);
         columns(2);
+        gap(GAP_PX);
         if (panels == null || panels.length == 0) {
             throw new IllegalArgumentException(
                     "DriverStationPage needs at least one panel");
@@ -76,7 +84,7 @@ public class DriverStationPage extends PanelPageGroup {
         for (Page panel : panels) {
             add(panel);
         }
-        int extraRow = 4;
+        int extraRow = 6;
         int extraColumn = 0;
         for (Page panel : panels) {
             if ("opmodes".equals(panel.id())) {
@@ -91,6 +99,10 @@ public class DriverStationPage extends PanelPageGroup {
                 place(panel, 2, 0, 1, 2);
             } else if ("gamepad".equals(panel.id())) {
                 place(panel, 3, 0, 1, 2);
+            } else if ("limelight".equals(panel.id())) {
+                place(panel, 4, 0, 1, 2);
+            } else if ("opencv-camera".equals(panel.id())) {
+                place(panel, 5, 0, 1, 2);
             } else {
                 place(panel, extraRow, extraColumn);
                 extraColumn++;

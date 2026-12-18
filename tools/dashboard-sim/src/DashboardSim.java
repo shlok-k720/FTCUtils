@@ -13,7 +13,9 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.rmsftc.utils.ftc.dashboard.pages.GamepadPage;
 import com.rmsftc.utils.ftc.dashboard.pages.GraphPage;
+import com.rmsftc.utils.ftc.dashboard.pages.LimelightPage;
 import com.rmsftc.utils.ftc.dashboard.pages.LogcatPage;
+import com.rmsftc.utils.ftc.dashboard.pages.OpenCvCameraPage;
 import com.rmsftc.utils.ftc.dashboard.pages.OpModePage;
 import com.rmsftc.utils.ftc.dashboard.pages.TelemetryPage;
 import com.rmsftc.utils.ftc.dashboard.UtilDashboard;
@@ -27,6 +29,15 @@ import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import javax.imageio.ImageIO;
 
 /**
  * Desktop simulator for UtilDashboard: starts the real dashboard server
@@ -163,7 +174,7 @@ public final class DashboardSim {
         // stream (SDK, user code, System.out, FTCUtils Logger).
         // Mock active OpMode + physical gamepads. A thread copies
         // the physical pads into the OpMode's gamepad fields every
-        // 50 ms, exactly like the SDK — so browser control merging
+        // 50 ms, exactly like the SDK — so browser control complete takeover
         // (VirtualGamepad.copy) is exercised for real.
         OpMode mockOpMode = new OpMode();
         Gamepad physical1 = new Gamepad();
@@ -254,6 +265,32 @@ public final class DashboardSim {
                 .description("GridPageGroup example.")
                 .order(25)
                 .columns(2));
+        // Sample camera pages with generated feeds: a mock
+        // Limelight MJPEG server on port+1 (proxied by
+        // LimelightPage like the real 172.29.0.1:5800) and an
+        // OpenCV page fed pushed JPEG frames like a pipeline.
+        int limelightPort = startMockLimelight(port + 1);
+        dashboard.addPage(new LimelightPage(
+                "127.0.0.1", limelightPort, "/"));
+        OpenCvCameraPage openCv = new OpenCvCameraPage()
+                .fps(15).resolution(640, 480);
+        dashboard.addPage(openCv);
+        Thread cameraThread = new Thread(() -> {
+            long start = System.currentTimeMillis();
+            while (true) {
+                double t = (System.currentTimeMillis() - start) / 1000.0;
+                openCv.pushFrame(mockFrame("ArduCam (OpenCV sim)",
+                        t, new Color(24, 60, 110)));
+                try {
+                    Thread.sleep(66);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "sim-opencv-camera");
+        cameraThread.setDaemon(true);
+        cameraThread.start();
+
         if (locked) {
             dashboard.locked(true);
         }
@@ -315,6 +352,77 @@ public final class DashboardSim {
             }
             Thread.sleep(100);
         }
+    }
+
+
+    /** One generated camera frame (moving target + timestamp). */
+    private static byte[] mockFrame(String label, double t, Color bg) {
+        BufferedImage image = new BufferedImage(
+                640, 480, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        g.setColor(bg);
+        g.fillRect(0, 0, 640, 480);
+        g.setColor(new Color(40, 90, 60));
+        for (int i = 0; i < 6; i++) {
+            g.fillOval(40 + i * 100, 360, 60, 60);
+        }
+        int tx = (int) (320 + 220 * Math.sin(t * 0.7));
+        int ty = (int) (200 + 90 * Math.cos(t * 1.1));
+        g.setColor(Color.YELLOW);
+        g.fillOval(tx - 26, ty - 26, 52, 52);
+        g.setColor(Color.WHITE);
+        g.drawRect(tx - 40, ty - 40, 80, 80);
+        g.setFont(new Font("SansSerif", Font.BOLD, 26));
+        g.drawString(label, 24, 42);
+        g.setFont(new Font("SansSerif", Font.PLAIN, 20));
+        g.drawString(String.format(Locale.US, "t=%.1fs tx=%d ty=%d",
+                t, tx - 320, ty - 240), 24, 74);
+        g.dispose();
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(image, "jpg", out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            return new byte[0];
+        }
+    }
+
+    /** Mock Limelight: MJPEG over HTTP, like port 5800. */
+    private static int startMockLimelight(int port) throws IOException {
+        ServerSocket server = new ServerSocket(port);
+        Thread thread = new Thread(() -> {
+            long start = System.currentTimeMillis();
+            while (true) {
+                try (Socket socket = server.accept()) {
+                    byte[] buf = new byte[4096];
+                    socket.getInputStream().read(buf);
+                    OutputStream out = socket.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\n"
+                            + "Content-Type: multipart/x-mixed-replace; "
+                            + "boundary=mocklimelight\r\n\r\n")
+                            .getBytes("US-ASCII"));
+                    while (true) {
+                        double t = (System.currentTimeMillis() - start)
+                                / 1000.0;
+                        byte[] jpeg = mockFrame("Limelight (sim)",
+                                t, new Color(70, 40, 90));
+                        out.write(("--mocklimelight\r\n"
+                                + "Content-Type: image/jpeg\r\n"
+                                + "Content-Length: " + jpeg.length
+                                + "\r\n\r\n").getBytes("US-ASCII"));
+                        out.write(jpeg);
+                        out.write("\r\n".getBytes("US-ASCII"));
+                        out.flush();
+                        Thread.sleep(66);
+                    }
+                } catch (Exception e) {
+                    // Viewer disconnected; accept the next one.
+                }
+            }
+        }, "sim-limelight");
+        thread.setDaemon(true);
+        thread.start();
+        return port;
     }
 
     /**

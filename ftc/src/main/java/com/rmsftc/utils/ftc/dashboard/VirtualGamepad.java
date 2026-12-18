@@ -3,7 +3,7 @@ package com.rmsftc.utils.ftc.dashboard;
 import com.qualcomm.robotcore.hardware.Gamepad;
 
 /**
- * A browser-driven gamepad that merges into a real one.
+ * A browser-driven gamepad that completely takes over a real one.
  *
  * <p>How injection works: the SDK copies Driver Station data
  * <em>into</em> the active OpMode's {@code gamepad1}/{@code gamepad2}
@@ -12,22 +12,31 @@ import com.qualcomm.robotcore.hardware.Gamepad;
  * arrives — by calling {@link Gamepad#copy(Gamepad)}, which is
  * public and non-final. So a {@code VirtualGamepad} swapped into
  * {@code opMode.gamepad1} receives every real update through
- * {@link #copy(Gamepad)} and merges the browser overlay on top
- * before user code reads it. No SDK fork, no reflection.
+ * {@link #copy(Gamepad)} and <b>replaces</b> every input field
+ * with the browser state before user code reads it — while
+ * browser control is on, the physical gamepad is ignored
+ * entirely, like telemetry injection replaces the telemetry.
+ * Only identity metadata (id/type/timestamp) is taken from the
+ * physical pad. No SDK fork, no reflection.
  *
- * <p>Merge rules: a virtual stick axis wins while it is deflected
- * (otherwise the real stick shows through), buttons are OR-ed,
- * triggers take the max. {@link #clear()} releases everything
- * back to the physical gamepad.
+ * <p>Takeover rules: sticks, triggers, buttons, dpad, and
+ * touchpad all read exactly what the browser sent; a centered
+ * browser stick reads 0 even if the physical stick is held
+ * over. {@link #clear()} centers/releases the browser state
+ * (the pad then reads at rest); restoring the original
+ * instance — {@code GamepadPage} does this on disable,
+ * silence, or OpMode stop — hands control back to the
+ * physical gamepad.
  *
- * <p>Poll/merge API for code that would rather not swap instances:
+ * <p>Poll API for code that would rather not swap instances:
  * keep the {@code VirtualGamepad}, call
- * {@link #applyTo(Gamepad)} on a scratch {@code Gamepad} each loop
- * (after copying the real one into it), and read the scratch.
+ * {@link #applyTo(Gamepad)} on a scratch {@code Gamepad} each
+ * loop, and read the scratch; it likewise replaces every
+ * input field on the target.
  *
  * <p>Honest limits: rumble/LED calls on a swapped-in instance
  * queue on the virtual pad, not the physical one; edge detection
- * ({@code aWasPressed()} etc.) sees the merged state, which is
+ * ({@code aWasPressed()} etc.) sees the browser state, which is
  * what user code wants; and if the OpMode captured
  * {@code gamepad1} into its own field at init, it keeps reading
  * the original instance (read {@code gamepad1} fresh each loop,
@@ -45,43 +54,59 @@ public class VirtualGamepad extends Gamepad {
     private volatile boolean vStart, vBack, vGuide;
     private volatile long lastInputMs;
 
-    /** SDK entry point: take the real update, then merge overlay. */
+    /** SDK entry point: keep identity metadata from the real
+     *  update, replace every input with the browser state. */
     @Override
     public void copy(Gamepad real) {
         super.copy(real);
         applyTo(this);
     }
 
-    /** Merge the virtual overlay onto {@code target} in place. */
+    /**
+     * Replace every input field on {@code target} with the
+     * browser state (complete takeover; physical input on the
+     * target is discarded, identity metadata is kept).
+     */
     public void applyTo(Gamepad target) {
-        if (Math.abs(vLeftX) > 0.001f) target.left_stick_x = vLeftX;
-        if (Math.abs(vLeftY) > 0.001f) target.left_stick_y = vLeftY;
-        if (Math.abs(vRightX) > 0.001f) target.right_stick_x = vRightX;
-        if (Math.abs(vRightY) > 0.001f) target.right_stick_y = vRightY;
-        target.left_trigger = Math.max(target.left_trigger, vLeftTrigger);
-        target.right_trigger = Math.max(target.right_trigger, vRightTrigger);
-        target.left_trigger_pressed = target.left_trigger > 0.2f;
-        target.right_trigger_pressed = target.right_trigger > 0.2f;
-        target.a |= vA;
-        target.b |= vB;
-        target.x |= vX;
-        target.y |= vY;
-        target.dpad_up |= vDpadUp;
-        target.dpad_down |= vDpadDown;
-        target.dpad_left |= vDpadLeft;
-        target.dpad_right |= vDpadRight;
-        target.left_bumper |= vLeftBumper;
-        target.right_bumper |= vRightBumper;
-        target.left_stick_button |= vLeftStickButton;
-        target.right_stick_button |= vRightStickButton;
-        target.start |= vStart;
-        target.back |= vBack;
-        target.guide |= vGuide;
+        target.left_stick_x = vLeftX;
+        target.left_stick_y = vLeftY;
+        target.right_stick_x = vRightX;
+        target.right_stick_y = vRightY;
+        target.left_trigger = vLeftTrigger;
+        target.right_trigger = vRightTrigger;
+        target.left_trigger_pressed = vLeftTrigger > 0.2f;
+        target.right_trigger_pressed = vRightTrigger > 0.2f;
+        target.a = vA;
+        target.b = vB;
+        target.x = vX;
+        target.y = vY;
+        target.dpad_up = vDpadUp;
+        target.dpad_down = vDpadDown;
+        target.dpad_left = vDpadLeft;
+        target.dpad_right = vDpadRight;
+        target.left_bumper = vLeftBumper;
+        target.right_bumper = vRightBumper;
+        target.left_stick_button = vLeftStickButton;
+        target.right_stick_button = vRightStickButton;
+        target.start = vStart;
+        target.back = vBack;
+        target.guide = vGuide;
         // PS4/PS5 aliases mirror the Xbox names.
-        target.cross = target.a;
-        target.circle = target.b;
-        target.square = target.x;
-        target.triangle = target.y;
+        target.cross = vA;
+        target.circle = vB;
+        target.square = vX;
+        target.triangle = vY;
+        target.share = vBack;
+        target.options = vStart;
+        target.ps = vGuide;
+        // No browser touchpad: physical touch must not leak.
+        target.touchpad = false;
+        target.touchpad_finger_1 = false;
+        target.touchpad_finger_2 = false;
+        target.touchpad_finger_1_x = 0f;
+        target.touchpad_finger_1_y = 0f;
+        target.touchpad_finger_2_x = 0f;
+        target.touchpad_finger_2_y = 0f;
     }
 
     private void touch() {
@@ -104,7 +129,8 @@ public class VirtualGamepad extends Gamepad {
                 || vStart || vBack || vGuide;
     }
 
-    /** Release every virtual control (physical pad shows through). */
+    /** Release every virtual control (pad reads at rest until
+     *  the original instance is restored). */
     public void clear() {
         vLeftX = vLeftY = vRightX = vRightY = 0f;
         vLeftTrigger = vRightTrigger = 0f;
@@ -193,7 +219,7 @@ public class VirtualGamepad extends Gamepad {
                 .build();
     }
 
-    /** JSON of a (merged) gamepad's visible state. */
+    /** JSON of a gamepad's visible state. */
     public static String stateJson(Gamepad pad) {
         if (pad == null) return "null";
         return Json.obj()

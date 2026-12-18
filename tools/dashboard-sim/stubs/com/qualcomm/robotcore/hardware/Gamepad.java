@@ -13,6 +13,9 @@ public class Gamepad {
     public volatile boolean left_trigger_pressed, right_trigger_pressed;
     public volatile boolean circle, cross, triangle, square;
     public volatile boolean share, options, ps;
+    public volatile boolean touchpad, touchpad_finger_1, touchpad_finger_2;
+    public volatile float touchpad_finger_1_x, touchpad_finger_1_y;
+    public volatile float touchpad_finger_2_x, touchpad_finger_2_y;
     public volatile int id;
     public volatile long timestamp;
 
@@ -38,6 +41,13 @@ public class Gamepad {
         circle = other.circle; cross = other.cross;
         triangle = other.triangle; square = other.square;
         share = other.share; options = other.options; ps = other.ps;
+        touchpad = other.touchpad;
+        touchpad_finger_1 = other.touchpad_finger_1;
+        touchpad_finger_2 = other.touchpad_finger_2;
+        touchpad_finger_1_x = other.touchpad_finger_1_x;
+        touchpad_finger_1_y = other.touchpad_finger_1_y;
+        touchpad_finger_2_x = other.touchpad_finger_2_x;
+        touchpad_finger_2_y = other.touchpad_finger_2_y;
         id = other.id;
         timestamp = other.timestamp;
     }

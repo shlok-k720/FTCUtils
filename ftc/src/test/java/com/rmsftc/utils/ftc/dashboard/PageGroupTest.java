@@ -259,28 +259,43 @@ class PageGroupTest {
     }
 
     @Test
-    void panelFreeformOffsets() {
+    void panelMasonryGapSizeAndOffsets() {
         Page a = named("a");
         PanelPageGroup panel = new PanelPageGroup("pit3", "Pit")
                 .columns(2)
                 .place(a, 0, 0)
                 .place(named("b"), 0, 1)
+                .gap(24)
+                .size(a, 420, 300)
                 .offset(a, 120, -40);
         assertEquals(120, panel.placementOf("a").x());
         assertEquals(-40, panel.placementOf("a").y());
         assertEquals(0, panel.placementOf("b").x());
         String json = panel.layoutJson();
-        assertTrue(json.contains("\"freeform\":true"), json);
-        assertTrue(json.contains("\"gap\":" + PanelPageGroup.GAP_PX), json);
+        assertTrue(json.contains("\"masonry\":true"), json);
+        assertTrue(json.contains("\"gap\":24"), json);
+        assertEquals(24, panel.gap());
+        assertEquals(420, panel.placementOf("a").width());
+        assertEquals(300, panel.placementOf("a").height());
+        assertTrue(json.contains("\"width\":420"), json);
+        assertTrue(json.contains("\"height\":300"), json);
         assertTrue(json.contains("\"x\":120"), json);
         assertTrue(json.contains("\"y\":-40"), json);
-        // Re-placing keeps the offset.
+        // Re-placing keeps offset and size.
         panel.place(a, 1, 0);
         assertEquals(120, panel.placementOf("a").x());
+        assertEquals(420, panel.placementOf("a").width());
         String js = DashboardAssets.js();
-        assertTrue(js.contains("wireFreeformDrag"), "freeform drag");
-        assertTrue(js.contains("page-group-freeform"), "freeform space");
-        assertTrue(js.contains("Auto-scroll near viewport"),
+        assertTrue(js.contains("wireMasonry"), "masonry layout");
+        assertTrue(js.contains("page-group-masonry"), "masonry columns");
+        assertTrue(js.contains("masonry-placeholder"),
+                "magnet snap placeholder");
+        assertTrue(js.contains("data-resize"), "resize handles");
+        assertTrue(DashboardAssets.css().contains("scrollbar-color"),
+                "dark scrollbars");
+        assertTrue(DashboardAssets.css().contains("::-webkit-scrollbar"),
+                "dark webkit scrollbars");
+        assertTrue(js.contains("auto-scroll"),
                 "drag auto-scroll");
         assertTrue(js.contains("setDragImage"), "ghost fix");
         assertTrue(js.contains("wireSplitDividers"), "divider fix");

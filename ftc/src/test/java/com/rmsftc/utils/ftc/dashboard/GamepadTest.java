@@ -17,7 +17,7 @@ import java.util.Collections;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * VirtualGamepad merge + GamepadPage opt-in/install/auto-release.
+ * VirtualGamepad complete takeover + GamepadPage opt-in/install/auto-release.
  * The fake OpMode stands in for the SDK: tests copy "physical"
  * data into opMode.gamepad1 exactly like the event loop does.
  */
@@ -42,7 +42,7 @@ class GamepadTest {
     }
 
     @Test
-    void virtualMergesOverPhysicalOnCopy() {
+    void virtualCompletelyTakesOverPhysicalOnCopy() {
         VirtualGamepad virtual = new VirtualGamepad();
         virtual.setSticks(-1, 0, 0, 0);
         virtual.setButton("b", true);
@@ -51,35 +51,55 @@ class GamepadTest {
         Gamepad physical = new Gamepad();
         physical.left_stick_x = 0.5f;
         physical.left_stick_y = -0.25f;
+        physical.right_stick_x = 0.9f;
         physical.a = true;
+        physical.dpad_up = true;
+        physical.left_bumper = true;
+        physical.left_trigger = 0.9f;
         physical.right_trigger = 0.8f;
+        physical.touchpad = true;
+        physical.touchpad_finger_1 = true;
+        physical.touchpad_finger_1_x = 0.5f;
+        physical.id = 7;
 
         // SDK path: copy physical into the swapped-in instance.
+        // Browser state replaces every input; physical is ignored.
         virtual.copy(physical);
-        assertEquals(-1f, virtual.left_stick_x, 1e-6,
-                "deflected virtual axis wins");
-        assertEquals(-0.25f, virtual.left_stick_y, 1e-6,
-                "undeflected axis shows physical through");
-        assertTrue(virtual.a, "physical button OR-ed");
-        assertTrue(virtual.b, "virtual button OR-ed");
+        assertEquals(-1f, virtual.left_stick_x, 1e-6);
+        assertEquals(0f, virtual.left_stick_y, 1e-6,
+                "centered browser axis reads 0, physical ignored");
+        assertEquals(0f, virtual.right_stick_x, 1e-6);
+        assertFalse(virtual.a, "physical button ignored");
+        assertTrue(virtual.b, "browser button present");
         assertTrue(virtual.circle, "PS alias mirrors b");
-        assertEquals(0.8f, virtual.right_trigger, 1e-6,
-                "trigger takes max");
+        assertFalse(virtual.dpad_up);
+        assertFalse(virtual.left_bumper);
+        assertEquals(0f, virtual.left_trigger, 1e-6);
+        assertEquals(0.3f, virtual.right_trigger, 1e-6,
+                "browser trigger replaces, no max with physical");
+        assertFalse(virtual.touchpad, "physical touchpad must not leak");
+        assertFalse(virtual.touchpad_finger_1);
+        assertEquals(0f, virtual.touchpad_finger_1_x, 1e-6);
+        assertEquals(7, virtual.id, "identity metadata kept");
 
         virtual.clear();
         virtual.copy(physical);
-        assertEquals(0.5f, virtual.left_stick_x, 1e-6);
-        assertFalse(virtual.b);
+        assertTrue(virtual.atRest(),
+                "cleared browser state reads at rest, physical still ignored");
         assertFalse(virtual.isActive());
     }
 
     @Test
-    void pollMergeApiAndClamping() {
+    void pollTakeoverApiAndClamping() {
         VirtualGamepad virtual = new VirtualGamepad();
         virtual.setSticks(2, -2, Double.NaN, 0.5);
         virtual.setTriggers(-1, 2);
         Gamepad scratch = new Gamepad();
+        scratch.y = true;
+        scratch.dpad_down = true;
         virtual.applyTo(scratch);
+        assertFalse(scratch.y, "applyTo replaces, physical discarded");
+        assertFalse(scratch.dpad_down);
         assertEquals(1f, scratch.left_stick_x, 1e-6);
         assertEquals(-1f, scratch.left_stick_y, 1e-6);
         assertEquals(0f, scratch.right_stick_x, 1e-6);
@@ -111,18 +131,21 @@ class GamepadTest {
         assertSame(page.virtualGamepad1(), opMode.gamepad1);
         assertSame(page.virtualGamepad2(), opMode.gamepad2);
 
-        // Browser input merges through the SDK copy path.
+        // Browser input takes over through the SDK copy path:
+        // physical stick/button must not show through.
         page.onApi(post("/input",
                 "{\"pad\":1,\"left_stick_x\":-1,\"left_stick_y\":0,"
                         + "\"right_stick_x\":0,\"right_stick_y\":0,"
                         + "\"b\":true}"));
         Gamepad physical = new Gamepad();
         physical.left_stick_x = 0.5f;
+        physical.a = true;
         opMode.gamepad1.copy(physical);
         assertEquals(-1f, opMode.gamepad1.left_stick_x, 1e-6);
         assertTrue(opMode.gamepad1.b);
+        assertFalse(opMode.gamepad1.a, "physical ignored while LIVE");
 
-        // Data shows merged state + control status.
+        // Data shows browser state + control status.
         String data = page.onApi(get("/data")).body();
         assertTrue(data.contains("\"enabled\":true"), data);
         assertTrue(data.contains("\"installed\":true"), data);
@@ -149,17 +172,24 @@ class GamepadTest {
                             + "\"right_stick_x\":0,\"right_stick_y\":0}"));
             assertTrue(page.virtualGamepad1().isActive());
 
-            // No heartbeat: watchdog clears after the timeout.
+            // No heartbeat: watchdog disables control and
+            // restores the physical pads after the timeout
+            // (complete takeover must not strand them ignored).
             long deadline = System.currentTimeMillis()
                     + GamepadPage.INPUT_TIMEOUT_MS + 3000;
-            while (page.virtualGamepad1().isActive()
+            while (page.isControlEnabled()
                     && System.currentTimeMillis() < deadline) {
                 Thread.sleep(100);
             }
-            assertFalse(page.virtualGamepad1().isActive(),
-                    "silence auto-releases");
+            assertFalse(page.isControlEnabled(),
+                    "silence auto-releases control");
+            assertFalse(page.isInstalled());
+            assertFalse(page.virtualGamepad1().isActive());
+            assertFalse(active.get().gamepad1 instanceof VirtualGamepad,
+                    "original instance restored on silence");
 
             // OpMode stops: uninstall + restore.
+            page.setControlEnabled(true);
             OpMode stopped = active.get();
             page.onApi(post("/input",
                     "{\"pad\":1,\"a\":true}"));

@@ -21,23 +21,31 @@ import java.util.Map;
  *         .place(new LogcatPage(), 1, 0, 1, 2)); // full width
  * }</pre>
  *
- * <p>Rows and columns are zero-based and only set each panel's
- * <em>home</em> position and width. The space itself is
- * freeform: every panel also has an x/y pixel offset from home
- * ({@link #offset(Page, int, int)}), and unless locked,
- * browsers drag panels anywhere — no cells, no swapping, other
- * panels do not move. Dragging snaps to neighbouring panel
- * edges plus the constant {@link #GAP_PX} gap, auto-scrolls
- * near the viewport edges, and the offsets persist per browser
- * (see {@link PageGroup}); Reset returns to the code layout.
+ * <p>Layout is <b>independent columns</b> (masonry), not rows:
+ * each column stacks its panels with the fixed {@link #gap(int)}
+ * between a panel and the one above it in the same column, so
+ * Graph sits the set gap under OpModes and Telemetry the same
+ * gap under Config — Graph is <em>not</em> row-aligned with
+ * Telemetry and there is no dead space under a short panel.
+ * A panel spanning every column (Logcat, Gamepads) breaks the
+ * columns and takes the full width below them. Rows only order
+ * panels within their column.
+ *
+ * <p>Unless locked, browsers drag panels between/within
+ * columns with magnet snapping to the target column and gap
+ * slot (auto-scroll near viewport edges), and resize panels by
+ * their right/bottom/corner handles — width and height, with
+ * panel content scrolling internally when a set height is too
+ * small. Arrangement and sizes persist per browser; the code
+ * layout ({@link #place}, {@link #size(Page, int, int)},
+ * {@link #gap(int)}) is the default and Reset returns to it.
  * Children added without {@link #place} flow row-major. On
- * narrow screens panels stack in placement order and offsets
- * are ignored.
+ * narrow screens panels stack in placement order.
  */
 public class PanelPageGroup extends PageGroup {
 
-    /** Constant gap (px) between neighbouring panels; drag
-     *  snapping aligns to neighbour edges plus this gap. */
+    /** Default gap (px) between panels: between columns, and
+     *  between a panel and the one above it in its column. */
     public static final int GAP_PX = 18;
 
     /** Where one child sits: home grid cell + freeform offset. */
@@ -49,6 +57,8 @@ public class PanelPageGroup extends PageGroup {
         private final int columnSpan;
         private final int x;
         private final int y;
+        private final int width;
+        private final int height;
 
         Placement(String pageId, int row, int column,
                   int rowSpan, int columnSpan) {
@@ -57,6 +67,12 @@ public class PanelPageGroup extends PageGroup {
 
         Placement(String pageId, int row, int column,
                   int rowSpan, int columnSpan, int x, int y) {
+            this(pageId, row, column, rowSpan, columnSpan, x, y, 0, 0);
+        }
+
+        Placement(String pageId, int row, int column,
+                  int rowSpan, int columnSpan, int x, int y,
+                  int width, int height) {
             this.pageId = pageId;
             this.row = row;
             this.column = column;
@@ -64,6 +80,8 @@ public class PanelPageGroup extends PageGroup {
             this.columnSpan = columnSpan;
             this.x = x;
             this.y = y;
+            this.width = width;
+            this.height = height;
         }
 
         public String pageId() {
@@ -95,11 +113,22 @@ public class PanelPageGroup extends PageGroup {
         public int y() {
             return y;
         }
+
+        /** Code-default width (px), 0 = fill the column. */
+        public int width() {
+            return width;
+        }
+
+        /** Code-default height (px), 0 = fit content. */
+        public int height() {
+            return height;
+        }
     }
 
     private final Map<String, Placement> placements =
             new LinkedHashMap<String, Placement>();
     private int columns = 2;
+    private int gap = GAP_PX;
 
     public PanelPageGroup(String id, String title, Page... children) {
         super(id, title);
@@ -158,16 +187,19 @@ public class PanelPageGroup extends PageGroup {
             Placement old = placements.get(child.id());
             placements.put(child.id(), new Placement(
                     child.id(), row, column, rowSpan, columnSpan,
-                    old == null ? 0 : old.x, old == null ? 0 : old.y));
+                    old == null ? 0 : old.x, old == null ? 0 : old.y,
+                    old == null ? 0 : old.width,
+                    old == null ? 0 : old.height));
         }
         return this;
     }
 
     /**
-     * Sets a child's freeform x/y pixel offset from its home
-     * position (adding it first if needed). This is the code
-     * layout browsers start from; dragging updates the offset
-     * per browser without touching this. Fluent.
+     * Legacy freeform x/y offset. Masonry layout positions
+     * panels by column and gap, so offsets no longer move a
+     * panel; kept so existing code compiles. Use
+     * {@link #place} for column/order and {@link #size} for
+     * dimensions. Fluent.
      */
     public PanelPageGroup offset(Page child, int x, int y) {
         if (child == null) {
@@ -180,7 +212,52 @@ public class PanelPageGroup extends PageGroup {
             Placement old = placements.get(child.id());
             placements.put(child.id(), new Placement(child.id(),
                     old.row, old.column, old.rowSpan, old.columnSpan,
-                    x, y));
+                    x, y, old.width, old.height));
+        }
+        return this;
+    }
+
+    /**
+     * Fixed gap (px) between columns and between a panel and
+     * the one above it in its column. Default {@link #GAP_PX}.
+     * Fluent.
+     */
+    public PanelPageGroup gap(int gapPx) {
+        if (gapPx < 0) {
+            throw new IllegalArgumentException("gap < 0");
+        }
+        this.gap = gapPx;
+        return this;
+    }
+
+    public int gap() {
+        return gap;
+    }
+
+    /**
+     * Code-default panel size (px): width 0 fills the column,
+     * height 0 fits content; a set height makes the panel
+     * content scroll internally when it does not fit. Browsers
+     * can resize by the panel handles unless locked; their
+     * sizes persist per browser and Reset returns to this.
+     * Fluent.
+     */
+    public PanelPageGroup size(Page child, int widthPx, int heightPx) {
+        if (child == null) {
+            throw new IllegalArgumentException("null child page");
+        }
+        if (widthPx < 0 || heightPx < 0) {
+            throw new IllegalArgumentException(
+                    "bad size " + widthPx + "x" + heightPx);
+        }
+        if (!hasChild(child.id())) {
+            add(child);
+        }
+        synchronized (placements) {
+            Placement old = placements.get(child.id());
+            placements.put(child.id(), new Placement(child.id(),
+                    old.row, old.column, old.rowSpan, old.columnSpan,
+                    old.x, old.y, widthPx, heightPx));
         }
         return this;
     }
@@ -228,7 +305,7 @@ public class PanelPageGroup extends PageGroup {
 
     @Override
     protected String layoutExtraJson() {
-        return "\"gap\":" + GAP_PX + ",\"freeform\":true";
+        return "\"gap\":" + gap + ",\"masonry\":true";
     }
 
     @Override
@@ -242,7 +319,9 @@ public class PanelPageGroup extends PageGroup {
                 + ",\"rowSpan\":" + placement.rowSpan
                 + ",\"columnSpan\":" + placement.columnSpan
                 + ",\"x\":" + placement.x
-                + ",\"y\":" + placement.y;
+                + ",\"y\":" + placement.y
+                + ",\"width\":" + placement.width
+                + ",\"height\":" + placement.height;
     }
 
     @Override

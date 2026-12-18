@@ -1031,7 +1031,9 @@ public final class DashboardServer {
         head.append("HTTP/1.1 ").append(response.status).append(' ')
                 .append(Response.statusText(response.status)).append("\r\n");
         head.append("Content-Type: ").append(response.contentType).append("\r\n");
-        if (response.status != 304) {
+        if (response.status != 304 && response.contentLength >= 0) {
+            // Streaming bodies (MJPEG feeds) have no length up
+            // front; Connection: close ends the body.
             head.append("Content-Length: ")
                     .append(noBody ? 0 : response.contentLength).append("\r\n");
         }
@@ -1072,6 +1074,8 @@ public final class DashboardServer {
             if (!headOnly && !noBody) {
                 if (fileIn != null) {
                     streamFile(out, fileIn, response.contentLength);
+                } else if (response.streamWriter != null) {
+                    response.streamWriter.write(out);
                 } else if (response.bodyBytes.length > 0) {
                     out.write(response.bodyBytes);
                 }

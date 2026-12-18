@@ -29,11 +29,14 @@ import java.util.function.Supplier;
  * dropped), when the OpMode stops/changes, or when the page is
  * detached.
  *
- * <p>Injection swaps a merging {@link VirtualGamepad} into the
- * active OpMode's {@code gamepad1}/{@code gamepad2} fields; the
- * SDK's own {@code copy()} updates then merge browser input over
- * the physical pads (see {@link VirtualGamepad} for the mechanism
- * and its honest limits). Code that captured {@code gamepad1}
+ * <p>Injection swaps a {@link VirtualGamepad} into the active
+ * OpMode's {@code gamepad1}/{@code gamepad2} fields; the SDK's
+ * own {@code copy()} updates then have every input field
+ * replaced by the browser state — <b>complete takeover</b>, the
+ * physical gamepads are ignored entirely while control is on,
+ * like telemetry injection (see {@link VirtualGamepad} for the
+ * mechanism and its honest limits). Code that captured
+ * {@code gamepad1}
  * into its own field at init will not see browser input.
  *
  * <p>API (nested under the group when in DriverStation):
@@ -114,7 +117,7 @@ public class GamepadPage extends Page {
         return 60;
     }
 
-    /** The virtual pads (poll/merge API, see {@link VirtualGamepad}). */
+    /** The virtual pads (poll API, see {@link VirtualGamepad}). */
     public VirtualGamepad virtualGamepad1() {
         return virtual1;
     }
@@ -182,8 +185,11 @@ public class GamepadPage extends Page {
         uninstallLocked();
         original1 = active.gamepad1;
         original2 = active.gamepad2;
-        // Seed merged state from the physical pads so the first
-        // read is not a jump to rest.
+        // Complete takeover starts from the browser state
+        // (at rest until the browser sends input) — seeding
+        // from the physical pads would leak their input in.
+        virtual1.clear();
+        virtual2.clear();
         if (original1 != null) virtual1.copy(original1);
         if (original2 != null) virtual2.copy(original2);
         active.gamepad1 = virtual1;
@@ -229,12 +235,19 @@ public class GamepadPage extends Page {
                 long now = System.currentTimeMillis();
                 boolean stale = now - Math.max(virtual1.lastInputMs(),
                         virtual2.lastInputMs()) > INPUT_TIMEOUT_MS;
-                if (stale && (virtual1.isActive() || virtual2.isActive())) {
-                    // Browser went quiet mid-deflection: release.
+                if (stale) {
+                    // Browser went quiet: complete takeover must
+                    // not leave the physical pads ignored (or a
+                    // deflection latched), so disable control and
+                    // restore the original instances outright.
+                    controlEnabled = false;
+                    uninstallLocked();
                     virtual1.clear();
                     virtual2.clear();
                     Logger.warn("UtilDashboard",
-                            "browser gamepad input timed out; released");
+                            "browser gamepad input timed out; "
+                                    + "control released to physical pads");
+                    continue;
                 }
                 OpMode active = safeActive();
                 if (active == null) {
@@ -252,7 +265,7 @@ public class GamepadPage extends Page {
         }
     }
 
-    /** Visible pad state: installed virtual (merged) or physical. */
+    /** Visible pad state: installed virtual (browser) or physical. */
     private Gamepad visiblePad(int which) {
         synchronized (lock) {
             if (installedInto != null) {
