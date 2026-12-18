@@ -36,8 +36,8 @@ import java.util.Locale;
  * <p>The sink attaches when the page is constructed, so buffering
  * covers everything from then on. The dashboard calls
  * {@link #onDetach()} when the page is removed or replaced, which
- * detaches the sink; {@link #onAttach()} re-attaches (and runs
- * lazily on API calls, so a detached-then-reused page recovers).
+ * detaches the sink; {@link #onAttach()} re-attaches (API calls lazily attach only if never detached; an explicit
+ * detach is final until {@link #onAttach()} is called again).
  *
  * <p>API:
  * <ul>
@@ -68,6 +68,7 @@ public class LogcatPage extends Page {
     private final int capacity;
     private final Deque<String> lines = new ArrayDeque<>();
     private LogSystem sink;
+    private boolean detached;
 
     public LogcatPage() {
         this(DEFAULT_CAPACITY);
@@ -104,6 +105,7 @@ public class LogcatPage extends Page {
     /** Starts buffering Logger events. Idempotent. */
     @Override
     public synchronized void onAttach() {
+        detached = false;
         if (sink != null) {
             return;
         }
@@ -119,6 +121,7 @@ public class LogcatPage extends Page {
     /** Stops buffering and detaches the sink. Idempotent. */
     @Override
     public synchronized void onDetach() {
+        detached = true;
         if (sink != null) {
             Logger.removeLogger(sink);
             sink = null;
@@ -127,7 +130,9 @@ public class LogcatPage extends Page {
 
     @Override
     public Response onApi(Request request) {
-        onAttach();
+        synchronized (this) {
+            if (!detached && sink == null) onAttach();
+        }
         String route = route(request);
         if (route.isEmpty() || "data".equals(route)) {
             if ("logcat".equals(request.queryParam("source"))) {
@@ -193,6 +198,10 @@ public class LogcatPage extends Page {
 
     private static String format(LogType type, LogLevel level,
                                  String caption, String data) {
+        if (type == null) type = LogType.UTILITY;
+        if (level == null) level = LogLevel.INFO;
+        if (caption == null) caption = "";
+        if (data == null) data = "";
         String prefix = type == LogType.UTILITY
                 ? "[" + level + "] "
                 : "[" + level + " " + type.label() + "] ";
@@ -274,6 +283,10 @@ public class LogcatPage extends Page {
                 } catch (IllegalThreadStateException stillRunning) {
                     if (System.nanoTime() >= deadline) {
                         process.destroy();
+                        try { Thread.sleep(50); } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                        }
+                        if (process.isAlive()) process.destroyForcibly();
                         return null;
                     }
                     Thread.sleep(10);
@@ -307,9 +320,7 @@ public class LogcatPage extends Page {
                     while ((line = reader.readLine()) != null) {
                         if (sink != null) {
                             synchronized (sink) {
-                                if (sink.size() < keep) {
-                                    sink.add(line);
-                                }
+                                if (sink.size() < keep) sink.add(line);
                             }
                         }
                     }

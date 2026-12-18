@@ -98,8 +98,6 @@ class LoggerPageTest {
             String[] attacks = {
                     "../secret-outside.txt",
                     "..\\secret-outside.txt",
-                    "..%2fsecret-outside.txt",
-                    "%2e%2e%2fsecret-outside.txt",
                     "nested/../../secret-outside.txt",
                     "/etc/passwd",
                     "..",
@@ -133,6 +131,27 @@ class LoggerPageTest {
         assertEquals(200, deleted.status());
         assertFalse(log.exists());
         assertFalse(deleted.body().contains("old.log"), deleted.body());
+    }
+
+    @Test
+    void percentNameIsNotDecodedTwice(@TempDir File dir) throws Exception {
+        Files.write(new File(dir, "%41.log").toPath(), "pct\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(dir, "A.log").toPath(), "a\n".getBytes(StandardCharsets.UTF_8));
+        LoggerPage page = new LoggerPage(dir);
+        // Server already decoded %2541.log -> %41.log; page must not decode again.
+        assertEquals(200, page.onApi(request("POST", "/delete", "%41.log")).status());
+        assertFalse(new File(dir, "%41.log").exists());
+        assertTrue(new File(dir, "A.log").isFile());
+    }
+
+    @Test
+    void looseRoutesAre404(@TempDir File dir) throws Exception {
+        Files.write(new File(dir, "x.log").toPath(), "x\n".getBytes(StandardCharsets.UTF_8));
+        LoggerPage page = new LoggerPage(dir);
+        assertEquals(404, page.onApi(request("GET", "/bogus/download/x.log")).status());
+        assertEquals(404, page.onApi(request("GET", "/download/x.log/extra")).status());
+        assertEquals(404, page.onApi(request("POST", "/data/delete", "x.log")).status());
+        assertTrue(new File(dir, "x.log").isFile());
     }
 
     @Test

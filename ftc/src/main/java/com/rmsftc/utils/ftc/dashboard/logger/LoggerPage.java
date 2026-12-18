@@ -162,7 +162,7 @@ public class LoggerPage extends Page {
         if (name == null) {
             return null;
         }
-        String decoded = percentDecode(name.trim());
+        String decoded = name.trim(); // server already URL-decoded; decoding again deletes wrong file (%41.log -> A.log)
         if (decoded.isEmpty() || decoded.indexOf('/') >= 0
                 || decoded.indexOf('\\') >= 0
                 || decoded.contains("..")
@@ -198,7 +198,7 @@ public class LoggerPage extends Page {
             return Response.notFound();
         }
         if (!file.delete()) {
-            return Response.text("Could not delete " + file.getName() + "\n");
+            return Response.error(500, "Could not delete " + file.getName());
         }
         return Response.json(listJson());
     }
@@ -213,21 +213,10 @@ public class LoggerPage extends Page {
         if (name != null && !name.isEmpty()) {
             return name;
         }
-        String path = request.path() == null ? "" : request.path();
-        int query = path.indexOf('?');
-        if (query >= 0) {
-            path = path.substring(0, query);
-        }
-        String[] segments = path.split("/");
-        // .../download/<file>: the segment after the action. A bare
-        // "download" with nothing after it has no name here.
-        for (int i = 0; i + 1 < segments.length; i++) {
-            if ("download".equals(segments[i])
-                    || "delete".equals(segments[i])) {
-                if (!segments[i + 1].isEmpty()) {
-                    return segments[i + 1];
-                }
-            }
+        String[] rest = restSegments(request.path() == null ? "" : request.path());
+        if (rest.length == 2 && ("download".equalsIgnoreCase(rest[0])
+                || "delete".equalsIgnoreCase(rest[0]))) {
+            return rest[1];
         }
         String body = request.body();
         if (body == null) {
@@ -263,36 +252,35 @@ public class LoggerPage extends Page {
         return null;
     }
 
-    /**
-     * The action segment of the path ({@code data}/{@code download}/
-     * {@code delete}/...), lower-cased; "" for the page root. Unlike
-     * the other pages this is not simply the last segment, because
-     * {@code download/<file>} carries the filename after it.
-     */
     private static String route(Request request) {
         if (request == null || request.path() == null) {
             return "";
         }
-        String path = request.path();
+        String[] rest = restSegments(request.path());
+        if (rest.length == 0) {
+            return "";
+        }
+        String action = rest[0].toLowerCase(Locale.ROOT);
+        boolean known = "data".equals(action) || "list".equals(action)
+                || "download".equals(action) || "delete".equals(action);
+        if (!known) {
+            return action; // caller 404s
+        }
+        int max = ("download".equals(action) || "delete".equals(action)) ? 2 : 1;
+        return rest.length <= max ? action : "bogus";
+    }
+
+    /** Segments after the "logger" page segment (or all segments). */
+    private static String[] restSegments(String path) {
         int query = path.indexOf('?');
-        if (query >= 0) {
-            path = path.substring(0, query);
+        if (query >= 0) path = path.substring(0, query);
+        java.util.List<String> segs = new java.util.ArrayList<>();
+        for (String seg : path.split("/")) {
+            if (!seg.isEmpty()) segs.add(seg);
         }
-        for (String segment : path.split("/")) {
-            String lower = segment.toLowerCase(Locale.ROOT);
-            if ("data".equals(lower) || "list".equals(lower)
-                    || "download".equals(lower) || "delete".equals(lower)) {
-                return lower;
-            }
-        }
-        // Unknown single segment (or the root): hand it back so the
-        // caller 404s anything that is not empty/data/list.
-        String trimmed = path.replaceAll("^/+", "").replaceAll("/+$", "");
-        int slash = trimmed.lastIndexOf('/');
-        String last = (slash >= 0 ? trimmed.substring(slash + 1) : trimmed)
-                .toLowerCase(Locale.ROOT);
-        // A full /api/logger root path is the list route too.
-        return "logger".equals(last) ? "" : last;
+        int at = segs.lastIndexOf("logger");
+        java.util.List<String> rest = at >= 0 ? segs.subList(at + 1, segs.size()) : segs;
+        return rest.toArray(new String[0]);
     }
 
     /** Percent-encodes a filename for a download URL query value. */
@@ -316,30 +304,6 @@ public class LoggerPage extends Page {
         return out.toString();
     }
 
-    /** Decodes {@code %XX} escapes; leaves {@code +} alone (filenames). */
-    private static String percentDecode(String value) {
-        if (value.indexOf('%') < 0) {
-            return value;
-        }
-        java.io.ByteArrayOutputStream bytes =
-                new java.io.ByteArrayOutputStream(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '%' && i + 2 < value.length()) {
-                int hi = Character.digit(value.charAt(i + 1), 16);
-                int lo = Character.digit(value.charAt(i + 2), 16);
-                if (hi >= 0 && lo >= 0) {
-                    bytes.write((hi << 4) + lo);
-                    i += 2;
-                    continue;
-                }
-            }
-            byte[] encoded = String.valueOf(c)
-                    .getBytes(StandardCharsets.UTF_8);
-            bytes.write(encoded, 0, encoded.length);
-        }
-        return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-    }
 
     private static String quoted(String value) {
         return Json.quote(value == null ? "" : value);

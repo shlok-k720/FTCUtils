@@ -338,6 +338,9 @@ public final class Json {
             }
             parser.skipWhitespace();
             String value = parser.parseValueAsText();
+            if (value == null) {
+                break; // malformed value: do not manufacture an entry
+            }
             result.put(key, value);
             parser.skipWhitespace();
             if (parser.consume('}')) {
@@ -536,7 +539,7 @@ public final class Json {
                     }
                     if (esc == 'u' && pos + 4 <= text.length()) {
                         for (int i = 0; i < 4; i++) {
-                            if (Character.digit(text.charAt(pos + i), 16) < 0) {
+                            if (!isAsciiHex(text.charAt(pos + i))) {
                                 return false;
                             }
                         }
@@ -569,7 +572,7 @@ public final class Json {
                 pos++;
             } else if (text.charAt(pos) >= '1' && text.charAt(pos) <= '9') {
                 while (pos < text.length()
-                        && Character.isDigit(text.charAt(pos))) {
+                        && isAsciiDigit(text.charAt(pos))) {
                     pos++;
                 }
             } else {
@@ -578,11 +581,11 @@ public final class Json {
             if (pos < text.length() && text.charAt(pos) == '.') {
                 pos++;
                 if (pos >= text.length()
-                        || !Character.isDigit(text.charAt(pos))) {
+                        || !isAsciiDigit(text.charAt(pos))) {
                     return false;
                 }
                 while (pos < text.length()
-                        && Character.isDigit(text.charAt(pos))) {
+                        && isAsciiDigit(text.charAt(pos))) {
                     pos++;
                 }
             }
@@ -594,11 +597,11 @@ public final class Json {
                     pos++;
                 }
                 if (pos >= text.length()
-                        || !Character.isDigit(text.charAt(pos))) {
+                        || !isAsciiDigit(text.charAt(pos))) {
                     return false;
                 }
                 while (pos < text.length()
-                        && Character.isDigit(text.charAt(pos))) {
+                        && isAsciiDigit(text.charAt(pos))) {
                     pos++;
                 }
             }
@@ -612,6 +615,11 @@ public final class Json {
             }
             return false;
         }
+    }
+
+    private static boolean isAsciiDigit(char c) { return c >= '0' && c <= '9'; }
+    private static boolean isAsciiHex(char c) {
+        return isAsciiDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
     }
 
     private static final class Parser {
@@ -679,8 +687,10 @@ public final class Json {
                                 pos += 4;
                             }
                             break;
-                        default: out.append(esc); break;
+                        default: return null; // invalid escape
                     }
+                } else if (c < 0x20) {
+                    return null;
                 } else {
                     out.append(c);
                 }
@@ -699,13 +709,13 @@ public final class Json {
             }
             char c = text.charAt(pos);
             if (c == '"') {
-                String value = parseString();
-                return value == null ? "" : value;
+                return parseString();
             }
             if (c == '{' || c == '[') {
                 int start = pos;
-                skipNested();
-                return text.substring(start, pos);
+                if (!skipNested()) return null;
+                String raw = text.substring(start, pos);
+                return isValidJson(raw) ? raw : null;
             }
             int start = pos;
             while (pos < text.length()) {
@@ -716,16 +726,22 @@ public final class Json {
                 }
                 pos++;
             }
-            return text.substring(start, pos);
+            String token = text.substring(start, pos);
+            if ("true".equals(token) || "false".equals(token)
+                    || "null".equals(token)
+                    || token.matches("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) {
+                return token;
+            }
+            return null;
         }
 
         /** Advances past a balanced {...} or [...] starting at the cursor. */
-        private void skipNested() {
+        private boolean skipNested() {
             int depth = 0;
             while (pos < text.length()) {
                 char c = text.charAt(pos);
                 if (c == '"') {
-                    parseString();
+                    if (parseString() == null) return false;
                     continue;
                 }
                 pos++;
@@ -734,10 +750,12 @@ public final class Json {
                 } else if (c == '}' || c == ']') {
                     depth--;
                     if (depth == 0) {
-                        return;
+                        return true;
                     }
+                    if (depth < 0) return false;
                 }
             }
+            return false;
         }
     }
 }
