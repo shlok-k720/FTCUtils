@@ -4,6 +4,18 @@ All notable changes to this project are documented here, in Keep a Changelog for
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-18
+
+### Fixed
+
+- JitPack build: `:ftc` (and `:test-utils`) now pass
+  `-Xskip-metadata-version-check` to the Kotlin compiler. FTC SDK
+  12.0.0 and Sloth/Sinister carry Kotlin 2.4 metadata, which the
+  project's Kotlin 2.1.20 compiler cannot read; once `:ftc` gained
+  Kotlin sources in 0.2.0, `compileDebugKotlin` crashed and no
+  artifacts (including `:logger`) were published for v0.2.0.
+  Use v0.2.1; v0.2.0 never resolved on JitPack.
+
 ## [0.2.0] - 2026-12-18
 
 Logging you can leave on in a match, a web dashboard, motor velocity
