@@ -45,7 +45,7 @@ class MotorExVelocityKotlinTest {
         val motor = FakeDcMotorEx().toMotorEx(
             VelocityController { it.kV.set(1.0 / 2800.0) },
         )
-        motor.registerMode("CONSTANT_TEST", MotorModes.of("CONSTANT_TEST") { _, _ -> 0.3 })
+        motor.registerMode("CONSTANT_TEST", MotorMode.of("CONSTANT_TEST") { _, _ -> 0.3 })
         motor.setMode("CONSTANT_TEST")
         assertEquals("CONSTANT_TEST", motor.modeName)
         assertTrue(motor.update(0.02))

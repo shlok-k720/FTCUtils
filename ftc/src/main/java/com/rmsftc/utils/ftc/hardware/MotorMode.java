@@ -3,8 +3,8 @@ package com.rmsftc.utils.ftc.hardware;
 /**
  * How a {@link MotorEx} turns its stored target into a raw power each
  * {@link MotorEx#update(double)}. The built-in modes are
- * {@link MotorModes#POWER} (the target power, as set by
- * {@link MotorEx#setPower}) and {@link MotorModes#VELOCITY} (a
+ * {@link #POWER} (the target power, as set by
+ * {@link MotorEx#setPower}) and {@link #VELOCITY} (a
  * {@code Controller} loop on encoder velocity, as set by
  * {@link MotorEx#setVelocity}); custom modes implement this interface and
  * register with {@link MotorModes#register(String, MotorMode)} (globally)
@@ -19,7 +19,7 @@ package com.rmsftc.utils.ftc.hardware;
  *
  * <pre>
  * // Position hold: power proportional to encoder error, clamped.
- * MotorMode hold = MotorModes.of("HOLD", (motor, dt) -&gt;
+ * MotorMode hold = MotorMode.of("HOLD", (motor, dt) -&gt;
  *         Math.max(-0.5, Math.min(0.5, 0.01 * (targetTicks - motor.getPosition()))));
  * shooter.registerMode("HOLD", hold);
  * shooter.setMode("HOLD");
@@ -37,6 +37,53 @@ package com.rmsftc.utils.ftc.hardware;
  */
 @FunctionalInterface
 public interface MotorMode {
+    /** Raw power is the target from {@link MotorEx#setPower(double)}. */
+    MotorMode POWER = new MotorMode() {
+        @Override public double computePower(MotorEx motor, double dtSeconds) {
+            return motor.getTargetPower();
+        }
+        @Override public String name() { return "POWER"; }
+        @Override public String toString() { return "MotorMode.POWER"; }
+    };
+
+    /**
+     * Raw power is the motor's velocity controller evaluated at the target,
+     * against the encoder-measured velocity, with the loop dt.
+     * Entering this mode resets the controller.
+     */
+    MotorMode VELOCITY = new MotorMode() {
+        @Override public double computePower(MotorEx motor, double dtSeconds) {
+            double target = motor.getMotorConfig()
+                    .clampVelocity(motor.getTargetVelocity());
+            return motor.getVelocityController()
+                    .evaluate(target, motor.getVelocity(), dtSeconds);
+        }
+        @Override public String name() { return "VELOCITY"; }
+        @Override public void onEnter(MotorEx motor) {
+            motor.getVelocityController().reset();
+        }
+        @Override public String toString() { return "MotorMode.VELOCITY"; }
+    };
+
+    /** Wraps a lambda (or any mode) with a name, keeping its enter/exit hooks. */
+    static MotorMode of(String name, MotorMode mode) {
+        java.util.Objects.requireNonNull(name, "name");
+        java.util.Objects.requireNonNull(mode, "mode");
+        return new MotorMode() {
+            @Override public double computePower(MotorEx motor, double dtSeconds) {
+                return mode.computePower(motor, dtSeconds);
+            }
+            @Override public String name() { return name; }
+            @Override public void onEnter(MotorEx motor) { mode.onEnter(motor); }
+            @Override public void onExit(MotorEx motor) { mode.onExit(motor); }
+            @Override public String toString() { return "MotorMode[" + name + "]"; }
+        };
+    }
+
+    default MotorMode withName(String name) {
+        return of(name, this);
+    }
+
     /**
      * The raw power for this loop, before the motor's limiter and power
      * cache. {@code dtSeconds} is the loop dt passed to

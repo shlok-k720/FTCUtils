@@ -59,8 +59,8 @@ import java.util.Objects;
  * </pre>
  *
  * <p><b>Mode switches are clean.</b> {@code setPower} always enters
- * {@link MotorModes#POWER} and {@code setVelocity} always enters
- * {@link MotorModes#VELOCITY}, from whatever mode (including a custom
+ * {@link MotorMode#POWER} and {@code setVelocity} always enters
+ * {@link MotorMode#VELOCITY}, from whatever mode (including a custom
  * one) was active; {@link #setMode(MotorMode)} / {@link #setMode(String)}
  * switch explicitly. Entering VELOCITY resets the controller (no stale
  * integral/derivative), the old mode's {@code onExit} and the new mode's
@@ -97,7 +97,7 @@ public class MotorEx {
     private final Map<String, MotorMode> customModes = new LinkedHashMap<>();
     private MotorConfig motorConfig;
     private Controller velocityController;
-    private MotorMode mode = MotorModes.POWER;
+    private MotorMode mode = MotorMode.POWER;
     private double targetPower = 0.0;
     private double targetVelocity = 0.0;
 
@@ -197,7 +197,7 @@ public class MotorEx {
 
     // ------------------------- Modes -------------------------
 
-    /** The active mode. Starts as {@link MotorModes#POWER}. */
+    /** The active mode. Starts as {@link MotorMode#POWER}. */
     public MotorMode getMode() {
         return mode;
     }
@@ -208,11 +208,11 @@ public class MotorEx {
     }
 
     public boolean isPowerMode() {
-        return mode == MotorModes.POWER;
+        return mode == MotorMode.POWER;
     }
 
     public boolean isVelocityMode() {
-        return mode == MotorModes.VELOCITY;
+        return mode == MotorMode.VELOCITY;
     }
 
     /**
@@ -261,12 +261,12 @@ public class MotorEx {
     // ------------------------- Power mode -------------------------
 
     /**
-     * Sets the wanted power and enters {@link MotorModes#POWER} (leaving
+     * Sets the wanted power and enters {@link MotorMode#POWER} (leaving
      * velocity or any custom mode). Nothing reaches the motor until
      * {@link #update(double)}.
      */
     public void setPower(double power) {
-        setMode(MotorModes.POWER);
+        setMode(MotorMode.POWER);
         this.targetPower = power;
     }
 
@@ -288,14 +288,14 @@ public class MotorEx {
 
     /**
      * Sets the wanted encoder velocity in ticks/sec and enters
-     * {@link MotorModes#VELOCITY} (leaving power or any custom mode).
+     * {@link MotorMode#VELOCITY} (leaving power or any custom mode).
      * Nothing reaches the motor until {@link #update(double)}, which
      * evaluates the velocity controller against the measured velocity.
      * The target is clamped to the {@link MotorConfig} {@code maxVelocity} when the
      * loop runs.
      */
     public void setVelocity(double ticksPerSecond) {
-        setMode(MotorModes.VELOCITY);
+        setMode(MotorMode.VELOCITY);
         this.targetVelocity = ticksPerSecond;
     }
 
@@ -448,7 +448,7 @@ public class MotorEx {
      * instead, {@code setVelocity(0)}.
      */
     public void stop() {
-        setMode(MotorModes.POWER);
+        setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
     }
@@ -459,7 +459,7 @@ public class MotorEx {
      * immediately, whatever the cache last recorded.
      */
     public void stopNow() {
-        setMode(MotorModes.POWER);
+        setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
         velocityController.reset();
@@ -475,7 +475,7 @@ public class MotorEx {
      * remembers the last write.
      */
     public void reset() {
-        setMode(MotorModes.POWER);
+        setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
         velocityController.reset();

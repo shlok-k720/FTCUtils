@@ -287,10 +287,10 @@ class MotorExVelocityTest {
 
     @Test
     void perMotorModeShadowsGlobalAndBuiltInsAreReserved() {
-        MotorModes.register("SHADOW_TEST", MotorModes.of("SHADOW_TEST", (m, dt) -> 0.1));
+        MotorModes.register("SHADOW_TEST", MotorMode.of("SHADOW_TEST", (m, dt) -> 0.1));
         try {
             MotorEx motor = new MotorEx(new FakeDcMotorEx());
-            motor.registerMode("SHADOW_TEST", MotorModes.of("SHADOW_TEST", (m, dt) -> 0.2));
+            motor.registerMode("SHADOW_TEST", MotorMode.of("SHADOW_TEST", (m, dt) -> 0.2));
             motor.setMode("SHADOW_TEST");
             assertTrue(motor.update(0.02));
             assertEquals(0.2, motor.getAppliedPower(), 0.0); // per-motor wins
@@ -317,7 +317,7 @@ class MotorExVelocityTest {
         assertTrue(motor.isVelocityMode());
         motor.setMode("POWER");
         assertTrue(motor.isPowerMode());
-        assertSame(MotorModes.POWER, motor.getMode());
+        assertSame(MotorMode.POWER, motor.getMode());
     }
 
     @Test
