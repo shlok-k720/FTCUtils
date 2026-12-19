@@ -32,6 +32,12 @@ public class PiecewiseController implements Controller {
         double absError = Math.abs(setpoint - input);
         return controllers.floorEntry(absError).getValue().evaluate(setpoint, input);
     }
+
+    @Override
+    public double evaluate(double setpoint, double input, double dtSeconds) {
+        double absError = Math.abs(setpoint - input);
+        return controllers.floorEntry(absError).getValue().evaluate(setpoint, input, dtSeconds);
+    }
     @Override
     public void reset() {
         controllers.values().forEach(Controller::reset);

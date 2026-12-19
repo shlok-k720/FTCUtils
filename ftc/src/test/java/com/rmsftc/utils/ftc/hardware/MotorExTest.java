@@ -20,7 +20,9 @@ class MotorExTest {
         MotorEx motor = new MotorEx(fake, new LimiterConfig());
         assertTrue(Double.isNaN(motor.getAppliedPower()));
         motor.setPower(0.5);
-        assertEquals(0.5, motor.getPower(), 0.0);
+        // getPower() is what the wrapped motor reports (nothing written
+        // yet); getTargetPower() is the stored target.
+        assertEquals(0.0, motor.getPower(), 0.0);
         assertEquals(0.5, motor.getTargetPower(), 0.0);
         assertTrue(motor.update(0.02));
         assertEquals(1, fake.getPowerWriteCount());
@@ -32,10 +34,10 @@ class MotorExTest {
         // Within epsilon: still skipped. Beyond epsilon: written.
         motor.setPower(0.5005);
         assertFalse(motor.update(0.02));
-        motor.setPower(0.51);
+        motor.setPower(0.52); // beyond the 0.01 default epsilon
         assertTrue(motor.update(0.02));
         assertEquals(2, fake.getPowerWriteCount());
-        assertEquals(0.51, fake.getPowerHistory().get(1), 1e-12);
+        assertEquals(0.52, fake.getPowerHistory().get(1), 1e-12);
     }
 
     @Test
@@ -86,7 +88,8 @@ class MotorExTest {
         motor.update(1.0);
         assertEquals(1.0, motor.getAppliedPower(), 1e-12);
         motor.stop();
-        assertEquals(0.0, motor.getPower(), 0.0);
+        assertEquals(0.0, motor.getTargetPower(), 0.0);
+        assertEquals(1.0, motor.getPower(), 0.0); // still applied until update ramps it
         assertTrue(motor.update(0.1));
         assertEquals(0.9, motor.getAppliedPower(), 1e-12);
 
@@ -112,7 +115,7 @@ class MotorExTest {
         assertEquals(0.3, fake.getPowerHistory().get(1), 1e-12);
 
         motor.reset();
-        assertEquals(0.0, motor.getPower(), 0.0);
+        assertEquals(0.0, motor.getTargetPower(), 0.0);
         assertTrue(Double.isNaN(motor.getAppliedPower()));
         motor.setPower(0.3);
         assertTrue(motor.update(0.02));

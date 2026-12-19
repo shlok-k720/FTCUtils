@@ -24,12 +24,12 @@ class PowerCacheTest {
         assertEquals(PowerCache.DEFAULT_EPSILON, cache.getEpsilon(), 0.0);
         cache.recordWritten(0.5);
         assertFalse(cache.shouldWrite(0.5));
-        assertFalse(cache.shouldWrite(0.5009));
-        assertFalse(cache.shouldWrite(0.4991));
-        assertTrue(cache.shouldWrite(0.502));
-        assertTrue(cache.shouldWrite(0.498));
+        assertFalse(cache.shouldWrite(0.509));
+        assertFalse(cache.shouldWrite(0.491));
+        assertTrue(cache.shouldWrite(0.52));
+        assertTrue(cache.shouldWrite(0.48));
         // shouldWrite alone does not move the baseline.
-        assertFalse(cache.shouldWrite(0.5009));
+        assertFalse(cache.shouldWrite(0.509));
         assertEquals(0.5, cache.getLastWritten(), 0.0);
     }
 
@@ -43,7 +43,7 @@ class PowerCacheTest {
         assertFalse(cache.shouldWrite(0.0));
         // Leaving zero still obeys epsilon.
         assertFalse(cache.shouldWrite(0.0005));
-        assertTrue(cache.shouldWrite(0.002));
+        assertTrue(cache.shouldWrite(0.02));
     }
 
     @Test
