@@ -1,7 +1,8 @@
 package com.rmsftc.utils.ftc.hardware
 
 import com.rmsftc.utils.control.LimiterConfig
-import com.rmsftc.utils.control.VelocityConfig
+import com.rmsftc.utils.control.MotorConfig
+import com.rmsftc.utils.control.VelocityController
 import com.rmsftc.utils.test.hardware.FakeDcMotorEx
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -14,11 +15,11 @@ class MotorExVelocityKotlinTest {
         val fake = FakeDcMotorEx()
         val shooter = fake.toMotorEx(
             LimiterConfig(),
-            VelocityConfig {
+            MotorConfig { it.ticksPerRev.set(560.0) },
+            VelocityController {
                 it.p.set(0.001)
                 it.kS.set(0.05)
                 it.kV.set(1.0 / 2800.0)
-                it.ticksPerRev.set(560.0)
             },
         )
         shooter.setVelocityRpm(150.0) // 1400 ticks/sec
@@ -42,7 +43,7 @@ class MotorExVelocityKotlinTest {
     @Test
     fun customModeExample() {
         val motor = FakeDcMotorEx().toMotorEx(
-            VelocityConfig { it.kV.set(1.0 / 2800.0) },
+            VelocityController { it.kV.set(1.0 / 2800.0) },
         )
         motor.registerMode("CONSTANT_TEST", MotorModes.of("CONSTANT_TEST") { _, _ -> 0.3 })
         motor.setMode("CONSTANT_TEST")

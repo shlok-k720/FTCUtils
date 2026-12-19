@@ -4,6 +4,23 @@ All notable changes to this project are documented here, in Keep a Changelog for
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `VelocityConfig` split in two: `MotorConfig` (core `control`) now
+  holds only the motor facts `ticksPerRev` and `maxVelocity`
+  (shareable between motors, `clampVelocity(...)` helper), and the
+  velocity loop is the separate `VelocityController` — a `Controller`
+  holding the PIDF gains + SVA feedforward (`kS`/`kV`/`kA`) as live
+  `Var`s, one per motor (`copy()` for the same gains with fresh state).
+  `MotorEx` constructors take `MotorConfig` and/or `VelocityController`
+  (both optional); `getVelocityConfig()`/`setVelocityConfig(...)` are
+  replaced by `getMotorConfig()`/`setMotorConfig(...)` (controller
+  untouched) plus the existing `getVelocityController()`/
+  `setVelocityController(...)`. Kotlin `toMotorEx(config, motorConfig,
+  velocityController)`. `VelocityConfig` is removed.
+
 ## [0.2.1] - 2026-12-18
 
 ### Fixed

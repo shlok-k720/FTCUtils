@@ -5,7 +5,8 @@ import com.rmsftc.utils.control.Controller;
 import com.rmsftc.utils.control.Limiter;
 import com.rmsftc.utils.control.LimiterConfig;
 import com.rmsftc.utils.control.PowerCache;
-import com.rmsftc.utils.control.VelocityConfig;
+import com.rmsftc.utils.control.MotorConfig;
+import com.rmsftc.utils.control.VelocityController;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,7 +38,7 @@ import java.util.Objects;
  * {@link #setVelocity(double)} takes ticks/sec ({@link #setVelocityRpm}
  * for RPM); each {@code update(dt)} evaluates the velocity
  * {@link Controller} — PIDF + SVA feedforward ({@code kS}/{@code kV}/
- * {@code kA}) from the {@link VelocityConfig}, or any controller set with
+ * {@code kA}) from its {@link VelocityController}, or any controller set with
  * {@link #setVelocityController} — at the target against the measured
  * encoder velocity, and the resulting power still goes through the same
  * limiter and cache:
@@ -45,11 +46,11 @@ import java.util.Objects;
  * <pre>
  * MotorEx shooter = new MotorEx(hardwareMap.get(DcMotorEx.class, "shooter"),
  *         new LimiterConfig(),
- *         new VelocityConfig(c -&gt; {
+ *         new MotorConfig(c -&gt; c.ticksPerRev.set(537.7)),
+ *         new VelocityController(c -&gt; {
  *             c.p.set(0.001);
  *             c.kS.set(0.05);
  *             c.kV.set(1.0 / 2800.0);
- *             c.ticksPerRev.set(537.7);
  *         }));
  * // in the loop:
  * shooter.setVelocityRpm(3000);
@@ -73,9 +74,10 @@ import java.util.Objects;
  * move this step"), so never share those instances between motors — the
  * second motor's writes would be suppressed or rate-limited against the
  * first motor's state. Sharing a {@link LimiterConfig} or
- * {@link VelocityConfig} is fine and intended: each motor builds its own
- * limiter/controller from it, and retuning the config retunes every
- * motor using it.
+ * {@link MotorConfig} is fine and intended: each motor builds its own
+ * limiter from the former, and retuning a config retunes every motor
+ * using it. A {@link VelocityController} is stateful like the limiter:
+ * give each motor its own ({@code velocity.copy()} for the same gains).
  *
  * <p><b>Not a {@code DcMotorEx}.</b> This is a wrapper, deliberately not a
  * subclass or implementation of the SDK interface: encoder reset, SDK
@@ -93,31 +95,43 @@ public class MotorEx {
     private final Limiter limiter;
     private final PowerCache cache;
     private final Map<String, MotorMode> customModes = new LinkedHashMap<>();
-    private VelocityConfig velocityConfig;
+    private MotorConfig motorConfig;
     private Controller velocityController;
     private MotorMode mode = MotorModes.POWER;
     private double targetPower = 0.0;
     private double targetVelocity = 0.0;
 
     /**
-     * Primary constructor. The limiter and cache become this motor's own;
-     * do not share either with another motor. The velocity controller is
-     * built from {@code velocityConfig} (share the config freely).
+     * Primary constructor. The limiter, cache, and velocity controller
+     * become this motor's own; do not share any of them with another
+     * motor. The {@code motorConfig} (ticksPerRev/maxVelocity) may be
+     * shared freely.
      */
     public MotorEx(DcMotorEx motor, Limiter limiter, PowerCache cache,
-                   VelocityConfig velocityConfig) {
+                   MotorConfig motorConfig, Controller velocityController) {
         // Fail here, where the wiring mistake is, not as an NPE in
         // update() loops later.
         this.motor = Objects.requireNonNull(motor, "motor");
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.cache = Objects.requireNonNull(cache, "cache");
-        this.velocityConfig = Objects.requireNonNull(velocityConfig, "velocityConfig");
-        this.velocityController = velocityConfig.controller();
+        this.motorConfig = Objects.requireNonNull(motorConfig, "motorConfig");
+        this.velocityController = Objects.requireNonNull(velocityController, "velocityController");
     }
 
-    /** A motor with the given limiter, cache, and a default (all-zero-gain) velocity config. */
+    /** A motor with the given limiter/cache/config and a default (all-zero-gain) velocity controller. */
+    public MotorEx(DcMotorEx motor, Limiter limiter, PowerCache cache, MotorConfig motorConfig) {
+        this(motor, limiter, cache, motorConfig, new VelocityController());
+    }
+
+    /** A motor with the given limiter, cache, and velocity controller, and a default motor config. */
+    public MotorEx(DcMotorEx motor, Limiter limiter, PowerCache cache,
+                   VelocityController velocityController) {
+        this(motor, limiter, cache, new MotorConfig(), velocityController);
+    }
+
+    /** A motor with the given limiter/cache and default motor config + velocity controller. */
     public MotorEx(DcMotorEx motor, Limiter limiter, PowerCache cache) {
-        this(motor, limiter, cache, new VelocityConfig());
+        this(motor, limiter, cache, new MotorConfig());
     }
 
     /** A motor with the given limiter and a default {@link PowerCache}. */
@@ -133,11 +147,23 @@ public class MotorEx {
     /**
      * A motor with its own limiter built from {@code config} (share the
      * config between motors freely; each gets its own limiter), a default
-     * {@link PowerCache}, and the given velocity config.
+     * {@link PowerCache}, the given motor config, and the given velocity
+     * controller (this motor's own — do not share it).
      */
-    public MotorEx(DcMotorEx motor, LimiterConfig config, VelocityConfig velocityConfig) {
+    public MotorEx(DcMotorEx motor, LimiterConfig config, MotorConfig motorConfig,
+                   VelocityController velocityController) {
         this(motor, Objects.requireNonNull(config, "config").limiter(),
-                new PowerCache(), velocityConfig);
+                new PowerCache(), motorConfig, velocityController);
+    }
+
+    /** As above, with a default (all-zero-gain) velocity controller. */
+    public MotorEx(DcMotorEx motor, LimiterConfig config, MotorConfig motorConfig) {
+        this(motor, config, motorConfig, new VelocityController());
+    }
+
+    /** As above, with a default motor config. */
+    public MotorEx(DcMotorEx motor, LimiterConfig config, VelocityController velocityController) {
+        this(motor, config, new MotorConfig(), velocityController);
     }
 
     /**
@@ -149,9 +175,19 @@ public class MotorEx {
         this(motor, Objects.requireNonNull(config, "config").limiter());
     }
 
-    /** A motor with default limiting/caching and the given velocity config. */
-    public MotorEx(DcMotorEx motor, VelocityConfig velocityConfig) {
-        this(motor, new LimiterConfig(), velocityConfig);
+    /** A motor with default limiting/caching, the given motor config and velocity controller. */
+    public MotorEx(DcMotorEx motor, MotorConfig motorConfig, VelocityController velocityController) {
+        this(motor, new LimiterConfig(), motorConfig, velocityController);
+    }
+
+    /** A motor with default limiting/caching and the given motor config. */
+    public MotorEx(DcMotorEx motor, MotorConfig motorConfig) {
+        this(motor, new LimiterConfig(), motorConfig);
+    }
+
+    /** A motor with default limiting/caching and the given velocity controller. */
+    public MotorEx(DcMotorEx motor, VelocityController velocityController) {
+        this(motor, new LimiterConfig(), velocityController);
     }
 
     /** A motor with default limiting (unlimited rate, power in [-1, 1]) and caching. */
@@ -255,7 +291,7 @@ public class MotorEx {
      * {@link MotorModes#VELOCITY} (leaving power or any custom mode).
      * Nothing reaches the motor until {@link #update(double)}, which
      * evaluates the velocity controller against the measured velocity.
-     * The target is clamped to the config's {@code maxVelocity} when the
+     * The target is clamped to the {@link MotorConfig} {@code maxVelocity} when the
      * loop runs.
      */
     public void setVelocity(double ticksPerSecond) {
@@ -278,25 +314,22 @@ public class MotorEx {
         return targetVelocity * 60.0 / ticksPerRev();
     }
 
-    /** This motor's velocity config. Retuning its gains retunes the loop live. */
-    public VelocityConfig getVelocityConfig() {
-        return velocityConfig;
+    /** This motor's motor config (ticksPerRev/maxVelocity). May be shared with other motors. */
+    public MotorConfig getMotorConfig() {
+        return motorConfig;
     }
 
     /**
-     * Replaces the velocity config and rebuilds the velocity controller
-     * from it (fresh integral/derivative state), discarding any controller
-     * set with {@link #setVelocityController}.
+     * Replaces the motor config. The velocity controller is untouched —
+     * gains live on the controller, not the config.
      */
-    public void setVelocityConfig(VelocityConfig config) {
-        this.velocityConfig = Objects.requireNonNull(config, "config");
-        this.velocityController = config.controller();
+    public void setMotorConfig(MotorConfig config) {
+        this.motorConfig = Objects.requireNonNull(config, "config");
     }
 
     /**
-     * This motor's own velocity {@link Controller} (PIDF + SVA feedforward
-     * built from the {@link VelocityConfig}, unless replaced). Do not
-     * share it with another motor.
+     * This motor's own velocity controller (a {@link VelocityController}
+     * unless replaced). Do not share it with another motor.
      */
     public Controller getVelocityController() {
         return velocityController;
@@ -304,11 +337,11 @@ public class MotorEx {
 
     /**
      * Replaces the velocity controller with any {@link Controller} — a
-     * differently composed PIDF/feedforward, a piecewise controller, a
-     * lambda. It is evaluated as
+     * {@link VelocityController}, a differently composed PIDF/feedforward,
+     * a piecewise controller, a lambda. It is evaluated as
      * {@code evaluate(targetVelocity, measuredVelocity, dtSeconds)} and
-     * reset on entering VELOCITY. The {@link VelocityConfig} still
-     * supplies {@code maxVelocity} and {@code ticksPerRev}.
+     * reset on entering VELOCITY. The {@link MotorConfig} still supplies
+     * {@code maxVelocity} and {@code ticksPerRev}.
      */
     public void setVelocityController(Controller controller) {
         this.velocityController = Objects.requireNonNull(controller, "controller");
@@ -342,10 +375,10 @@ public class MotorEx {
      * motor type's.
      *
      * @throws IllegalStateException if neither source gives a positive
-     *         value — set {@code VelocityConfig.ticksPerRev}
+     *         value — set {@code MotorConfig.ticksPerRev}
      */
     public double ticksPerRev() {
-        double configured = velocityConfig.ticksPerRev.get();
+        double configured = motorConfig.ticksPerRev.get();
         if (Double.isFinite(configured) && configured > 0.0) {
             return configured;
         }
@@ -355,7 +388,7 @@ public class MotorEx {
         }
         throw new IllegalStateException(
                 "ticksPerRev is unknown (config=" + configured + ", motor type=" + fromMotor
-                        + "); set VelocityConfig.ticksPerRev for RPM conversion");
+                        + "); set MotorConfig.ticksPerRev for RPM conversion");
     }
 
     // ------------------------- Update / stop -------------------------

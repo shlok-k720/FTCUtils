@@ -10,7 +10,8 @@ import com.rmsftc.utils.Clock;
 import com.rmsftc.utils.control.Controller;
 import com.rmsftc.utils.control.LimiterConfig;
 import com.rmsftc.utils.control.PowerCache;
-import com.rmsftc.utils.control.VelocityConfig;
+import com.rmsftc.utils.control.MotorConfig;
+import com.rmsftc.utils.control.VelocityController;
 import com.rmsftc.utils.test.FakeClock;
 import com.rmsftc.utils.test.hardware.FakeDcMotorEx;
 
@@ -25,19 +26,22 @@ import org.junit.jupiter.api.Test;
  */
 class MotorExVelocityTest {
 
-    private static VelocityConfig shooterConfig() {
-        return new VelocityConfig(c -> {
+    private static VelocityController shooterController() {
+        return new VelocityController(c -> {
             c.p.set(0.001);
             c.kS.set(0.05);
             c.kV.set(1.0 / 2800.0);
-            c.ticksPerRev.set(560.0);
         });
+    }
+
+    private static MotorConfig shooterMotorConfig() {
+        return new MotorConfig(c -> c.ticksPerRev.set(560.0));
     }
 
     @Test
     void stepResponseReachesTargetVelocity() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        MotorEx motor = new MotorEx(fake, new LimiterConfig(), shooterConfig());
+        MotorEx motor = new MotorEx(fake, new LimiterConfig(), shooterMotorConfig(), shooterController());
         FakeClock clock = new FakeClock();
         Clock.Helper helper = new Clock.Helper(clock);
 
@@ -68,7 +72,7 @@ class MotorExVelocityTest {
     @Test
     void feedforwardOnlyIgnoresMeasurement() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        VelocityConfig config = new VelocityConfig(c -> {
+        VelocityController config = new VelocityController(c -> {
             c.kS.set(0.05);
             c.kV.set(1.0 / 2800.0);
         });
@@ -89,7 +93,7 @@ class MotorExVelocityTest {
     @Test
     void accelerationFeedforwardOnTargetRamp() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        VelocityConfig config = new VelocityConfig(c -> c.kA.set(0.00001));
+        VelocityController config = new VelocityController(c -> c.kA.set(0.00001));
         MotorEx motor = new MotorEx(fake, config);
         motor.setVelocity(1000.0);
         assertTrue(motor.update(0.02));
@@ -106,13 +110,13 @@ class MotorExVelocityTest {
     void saturationThroughLimiterOutputRange() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
         LimiterConfig limiter = new LimiterConfig(c -> c.maxOutput.set(0.5));
-        MotorEx motor = new MotorEx(fake, limiter, shooterConfig());
+        MotorEx motor = new MotorEx(fake, limiter, shooterController());
         motor.setVelocity(100000.0); // unreachable: controller asks for >> 1
         assertTrue(motor.update(0.02));
         assertEquals(0.5, motor.getAppliedPower(), 0.0);
 
         // Default limiter saturates at 1.
-        MotorEx plain = new MotorEx(new FakeDcMotorEx(), shooterConfig());
+        MotorEx plain = new MotorEx(new FakeDcMotorEx(), shooterController());
         plain.setVelocity(100000.0);
         assertTrue(plain.update(0.02));
         assertEquals(1.0, plain.getAppliedPower(), 0.0);
@@ -121,11 +125,9 @@ class MotorExVelocityTest {
     @Test
     void maxVelocityClampsTarget() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        VelocityConfig config = new VelocityConfig(c -> {
-            c.kV.set(1.0 / 2800.0);
-            c.maxVelocity.set(1400.0);
-        });
-        MotorEx motor = new MotorEx(fake, config);
+        VelocityController config = new VelocityController(c -> c.kV.set(1.0 / 2800.0));
+        MotorEx motor = new MotorEx(fake,
+                new MotorConfig(c -> c.maxVelocity.set(1400.0)), config);
         motor.setVelocity(2800.0);
         assertTrue(motor.update(0.02));
         assertEquals(0.5, motor.getAppliedPower(), 1e-12); // clamped to 1400
@@ -136,7 +138,7 @@ class MotorExVelocityTest {
     void limiterRateAndCacheApplyToVelocityOutput() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
         LimiterConfig limiter = new LimiterConfig(c -> c.maxRate.set(1.0));
-        VelocityConfig config = new VelocityConfig(c -> c.kV.set(1.0 / 2800.0));
+        VelocityController config = new VelocityController(c -> c.kV.set(1.0 / 2800.0));
         // Small cache epsilon so the ramp steps are not swallowed.
         MotorEx motor = new MotorEx(fake, limiter.limiter(), new PowerCache(0.001), config);
         motor.setVelocity(2800.0); // feedforward asks for 1.0 immediately
@@ -148,7 +150,7 @@ class MotorExVelocityTest {
         // Cache: a velocity change too small to move power past epsilon
         // does not write.
         MotorEx cached = new MotorEx(new FakeDcMotorEx(),
-                new VelocityConfig(c -> c.kV.set(1.0 / 2800.0)));
+                new VelocityController(c -> c.kV.set(1.0 / 2800.0)));
         cached.setVelocity(1400.0);
         assertTrue(cached.update(0.02));
         cached.setVelocity(1410.0); // power 0.5 -> ~0.5036, within 0.01 epsilon
@@ -160,7 +162,7 @@ class MotorExVelocityTest {
     @Test
     void rpmConversionUsesConfigThenMotorType() {
         FakeDcMotorEx fake = new FakeDcMotorEx(); // motor type: 560 ticks/rev
-        MotorEx motor = new MotorEx(fake, new VelocityConfig());
+        MotorEx motor = new MotorEx(fake, new MotorConfig());
         motor.setVelocityRpm(150.0);
         assertEquals(1400.0, motor.getTargetVelocity(), 1e-9);
         assertEquals(150.0, motor.getTargetVelocityRpm(), 1e-9);
@@ -169,7 +171,7 @@ class MotorExVelocityTest {
 
         // Config ticksPerRev wins over the motor type.
         MotorEx configured = new MotorEx(new FakeDcMotorEx(),
-                new VelocityConfig(c -> c.ticksPerRev.set(280.0)));
+                new MotorConfig(c -> c.ticksPerRev.set(280.0)));
         configured.setVelocityRpm(150.0);
         assertEquals(700.0, configured.getTargetVelocity(), 1e-9);
     }
@@ -177,7 +179,7 @@ class MotorExVelocityTest {
     @Test
     void modeSwitchIsCleanAndResetsController() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        VelocityConfig config = new VelocityConfig(c -> {
+        VelocityController config = new VelocityController(c -> {
             c.i.set(0.001);
             c.kV.set(1.0 / 2800.0);
         });
@@ -225,14 +227,14 @@ class MotorExVelocityTest {
     @Test
     void customControllerReplacesBuiltInLoop() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        MotorEx motor = new MotorEx(fake, shooterConfig());
+        MotorEx motor = new MotorEx(fake, shooterController());
         // Any Controller works: here, proportional only, via the abstraction.
         motor.setVelocityController(Controller.proportional(0.001));
         motor.setVelocity(500.0);
         assertTrue(motor.update(0.02));
         assertEquals(0.5, motor.getAppliedPower(), 1e-12);
-        // Replacing the config rebuilds the controller from the config.
-        motor.setVelocityConfig(shooterConfig());
+        // Replacing the controller restores the built-in loop.
+        motor.setVelocityController(shooterController());
         motor.setVelocity(1400.0);
         assertTrue(motor.update(0.02));
         assertEquals(1.0, motor.getAppliedPower(), 0.0); // P+FF asks > 1, limiter saturates
@@ -257,7 +259,7 @@ class MotorExVelocityTest {
             assertSame(hold, MotorModes.get("HOLD_TEST"));
 
             FakeDcMotorEx fake = new FakeDcMotorEx();
-            MotorEx motor = new MotorEx(fake, shooterConfig());
+            MotorEx motor = new MotorEx(fake, shooterController());
             motor.setMode("HOLD_TEST");
             assertEquals("HOLD_TEST", motor.getModeName());
             assertEquals(1, enters.get());
@@ -321,15 +323,22 @@ class MotorExVelocityTest {
     @Test
     void constructorsAndNullChecks() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        VelocityConfig config = shooterConfig();
-        MotorEx motor = new MotorEx(fake, config);
-        assertSame(config, motor.getVelocityConfig());
+        MotorConfig config = shooterMotorConfig();
+        VelocityController controller = shooterController();
+        MotorEx motor = new MotorEx(fake, config, controller);
+        assertSame(config, motor.getMotorConfig());
+        assertSame(controller, motor.getVelocityController());
+        // setMotorConfig does not touch the controller.
+        motor.setMotorConfig(new MotorConfig());
+        assertSame(controller, motor.getVelocityController());
         assertThrows(NullPointerException.class,
-                () -> new MotorEx(fake, (VelocityConfig) null));
+                () -> new MotorEx(fake, (MotorConfig) null));
         assertThrows(NullPointerException.class,
-                () -> new MotorEx(fake, new LimiterConfig(), null));
+                () -> new MotorEx(fake, (VelocityController) null));
+        assertThrows(NullPointerException.class,
+                () -> new MotorEx(fake, new LimiterConfig(), null, null));
         assertThrows(NullPointerException.class, () -> motor.setMode((MotorMode) null));
         assertThrows(NullPointerException.class, () -> motor.setVelocityController(null));
-        assertThrows(NullPointerException.class, () -> motor.setVelocityConfig(null));
+        assertThrows(NullPointerException.class, () -> motor.setMotorConfig(null));
     }
 }

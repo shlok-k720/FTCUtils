@@ -39,20 +39,18 @@ public final class MotorModes {
     };
 
     /**
-     * Raw power is the motor's velocity {@code Controller} (PIDF + SVA
-     * feedforward from its {@code VelocityConfig}, or a controller set with
-     * {@link MotorEx#setVelocityController}) evaluated at the target
+     * Raw power is the motor's velocity controller (its
+     * {@code VelocityController} — PIDF + SVA feedforward — or any
+     * controller set with {@link MotorEx#setVelocityController}) evaluated
+     * at the target, clamped to the {@code MotorConfig} maxVelocity,
      * velocity against the encoder-measured velocity, with the loop dt.
      * Entering this mode resets the controller, so integral/derivative
      * state never carries across a mode switch.
      */
     public static final MotorMode VELOCITY = new MotorMode() {
         @Override public double computePower(MotorEx motor, double dtSeconds) {
-            double target = motor.getTargetVelocity();
-            double max = motor.getVelocityConfig().maxVelocity.get();
-            if (Double.isFinite(max) && max >= 0.0) {
-                target = Math.max(-max, Math.min(max, target));
-            }
+            double target = motor.getMotorConfig()
+                    .clampVelocity(motor.getTargetVelocity());
             return motor.getVelocityController()
                     .evaluate(target, motor.getVelocity(), dtSeconds);
         }
