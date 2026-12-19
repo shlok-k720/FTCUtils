@@ -16,6 +16,8 @@ fun registerDaemon(
     tick: (DaemonContext) -> Unit,
 ): Daemon = Daemons.register(name, priority) { context -> tick(context) }
 
+fun registerDaemon(daemon: Daemon): Boolean = Daemons.register(daemon)
+
 /** Builds a named lambda [Daemon] without registering it. */
 fun daemon(
     name: String,
