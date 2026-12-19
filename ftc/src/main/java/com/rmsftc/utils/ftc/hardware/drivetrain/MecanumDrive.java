@@ -121,7 +121,7 @@ public class MecanumDrive {
         // math rotated by +heading, which drove field-centric backwards
         // (at heading 90 deg, field-forward came out as robot-left).
         DriveVector robot = new DriveVector(forward, strafe, rotate, headingRadians);
-        drive(robot.forward(), robot.strafe(), robot.turn());
+        drive(robot);
     }
 
     /**
