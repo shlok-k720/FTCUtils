@@ -54,6 +54,17 @@ dependencies {
     // The telemetry types are part of this module's public API.
     api(project(":telemetry"))
 
+    // The health types are part of this module's public API (the
+    // dashboard HealthPage displays a HealthSystem). Health itself
+    // stays pure JVM and never depends back on :ftc.
+    api(project(":health"))
+
+    // The power types are part of this module's public API (the
+    // dashboard PowerPage / LoopSchedulerPage display a
+    // PowerSystem). Power itself stays pure JVM and never depends
+    // back on :ftc.
+    api(project(":power"))
+
     // Kotlin types appear in the public API, so the stdlib must reach consumers.
     api(kotlin("stdlib"))
 

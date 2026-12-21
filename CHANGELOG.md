@@ -74,6 +74,120 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `AccelerationUnit.perSecond()` chaining the unit family and
   Kotlin DSLs/extensions for SysId config, constraints, profiles,
   and actuator adapters.
+- Shooter ballistics (`com.rmsftc.utils.ballistics`): vacuum
+  projectile solver (`ShooterSolver` / `ProjectileShooterSolver`)
+  for fixed-angle shooters (solve velocity from distance) and
+  adjustable hoods (solve low/high-arc angle from velocity), with
+  launch/target heights, launch-point offset and shooter heading
+  offset, mechanism velocity/angle bounds (out-of-bounds and
+  physically unreachable shots return infeasible with a typed
+  `InfeasibilityReason`, never clamped), and calibration
+  velocity-scale/angle-offset separating physics exit velocity
+  from commanded velocity. Pose solves apply moving-robot lead
+  (virtual-target iteration over time of flight, including
+  rotation swing at the launch offset) and optional moving-target
+  lead, returning distance, velocity, angle, heading, time of
+  flight, apex, entry angle, aim point, and lead offset; typed
+  `DistanceUnit`/`AngleUnit`/`TimeUnit` overloads and accessors
+  where the unit family fits (linear velocity stays plainly-named
+  inches/sec — `VelocityUnit` is rotational). Shadow mode
+  (`ShadowShooter`): compares the solver against the current
+  command (`CurrentShot`) every loop, logs the delta (throttled
+  MATCH/DIFF line plus numeric `logValue` series) and accumulates
+  `ShadowStats`, and drives nothing — no actuator type in the API
+  and `passThrough` returns the current command unchanged. Kotlin
+  DSL (`shadowShooter { config { ... } }`, `64.0.degrees`,
+  `8.0.feet`) and Java/Kotlin examples included.
+- New `:health` module (`com.rmsftc.utils.health`, pure JVM, depends
+  on `:core` + `:logger`; `:ftc` re-exports it): robot health as
+  suppliers, never FTC hardware types. `Preflight` runs the
+  pre-match checklist (`HealthChecks` one-liners: battery voltage,
+  boolean, thresholds, range, presence; optional checks warn instead
+  of benching; throwing/null checks fail by name without hiding the
+  rest; `NaN` readings fail; disabled checks skip) and reports
+  `PreflightReport.isReady()`/`summary()`. `HealthFaultRegistry` is
+  the typed fault registry (severity/source/description definitions,
+  raise/clear/acknowledge, counts, active duration, listeners,
+  bounded history) mirroring into `Logger.faults()` by default so
+  existing fault telemetry is unchanged. `MonitorRegistry` ticks
+  continuous monitors in the loop (thresholds, battery/current,
+  stale-stream freshness, `LoopMonitor` loop-time average/max/p95,
+  `StallMonitor` jam detection) and raises/clears `monitor:<name>`
+  faults on transitions; preflight failures likewise raise
+  `preflight:<name>` faults. `HealthSystem` (plus `shared()`) ties
+  the three together with an overall status, readiness, and
+  telemetry lines; Kotlin DSL `healthSystem { preflight { ... }
+  monitors { ... } }` and Java/Kotlin examples included.
+- UtilDashboard `HealthPage` (in `:ftc`, since the dashboard `Page`
+  type lives there): overall status/readiness, last preflight
+  report, active faults with acknowledge, and live monitor
+  readings, with a Run-preflight button. Shows
+  `HealthSystem.shared()` by default. No clear-faults button by
+  design — faults clear when the condition resolves.
+- New `:power` module (`com.rmsftc.utils.power`, pure JVM, depends
+  on `:core` + `:logger`; `:ftc` re-exports it): robot power and
+  loop budgeting as suppliers/Runnables, never FTC hardware types.
+  `BrownoutDetector` watches battery voltage (smoothing,
+  confirmation samples, recovery hysteresis, stepwise recovery,
+  invalid-sample rejection) and reports NORMAL/WARNING/CRITICAL
+  with per-state derate factors, min/mean voltage, sag rate, time
+  in state, listeners, and bounded history. `CurrentBudget`
+  shares a fixed amp budget across registered consumers by
+  priority tier (CRITICAL first, SHEDDABLE cut first; floors
+  before proportional sharing, per-consumer caps, reserve +
+  derate shrink the effective budget) and returns an immutable
+  `Allocation` with `scaleFor`/`applyToPower` per mechanism.
+  `LoopProfiler` times named loop sections (`measure`/`scope`/
+  `begin`-`end`, nestable) and whole-loop period (Hz, mean/p95/
+  max, overruns vs a loop budget) with percentile windows.
+  `HardwareScheduler` staggers hardware reads/writes across loops
+  (period + auto-staggered phase, reads before writes at equal
+  priority, max-tasks-per-loop and time-budget caps with deferral
+  instead of spikes, one-shot delayed tasks, failure isolation,
+  per-task run/deferred/failure/duration stats). `PowerSystem`
+  (plus `shared()`) ties the four together — `loop()` samples
+  voltage, derates the budget on brownout, runs due tasks, and
+  times the loop; Kotlin DSL `powerSystem { voltage { ... }
+  brownout { ... } budget { ... } scheduler { ... } }` and
+  Java/Kotlin examples included.
+- UtilDashboard `PowerPage` and `LoopSchedulerPage` (in `:ftc`,
+  since the dashboard `Page` type lives there): brownout state/
+  history, current-budget allocation, and profiler sections on
+  Power; loop timing plus per-task schedule/run/deferral stats
+  with enable/disable for pit diagnosis on Loop Scheduler. Both
+  show `PowerSystem.shared()` by default. Thresholds, budgets,
+  periods, and caps stay robot-code decisions — the pages display
+  them and reset statistics only.
+- Variables persistence, provenance, and match lock (core
+  `config.vars`): named `Var`s now persist through a swappable
+  `VarStorage` — `FileVarStorage` on the robot (human-readable,
+  atomic temp-file-then-rename saves, API-24-safe `java.io`),
+  `InMemoryVarStorage` in ftcsim/tests (seed it, run, read back what
+  was saved), or any custom implementation; swapping is the one
+  `Variables.setStorage(...)` line. `Variables.save()`/`load()`
+  (plus opt-in auto-save after every change) move a `VarSnapshot` of
+  encoded values plus provenance history; restores are
+  all-or-nothing (decode + validate everything before touching any
+  var), skip unknown/immutable names with a `VarLoadResult` report,
+  coerce numeric types, and support custom types via
+  `VarValueCodec` registration (Double/Float/Int/Long/Boolean/
+  String/enums built in). Every change records provenance —
+  who/when/old/new/`VarChangeSource` — in `Var.getHistory()`
+  (capped, default 100), attributed per set
+  (`set(value, actor, source)`), per callback
+  (`Variables.runWithProvenance`), or automatically for `Modifier`
+  apply/revert, persistence loads, and provider delegation; plain
+  `set` is `unknown`/`CODE`, and same-value or rejected sets record
+  nothing. `Variables.lockForMatch(actor, reason)` (or the
+  `acquireMatchLock` scope) blocks every `Var.set` — named or
+  unnamed, direct or through a modifier — with `MatchLockException`
+  until `unlockAfterMatch`, so tuning cannot change under a running
+  match; saving stays allowed, loading is blocked, and a blocked
+  garbage collection leaves the var intact. Kotlin extensions
+  (`changeHistory`, `lastChange`, `setFromDashboard`,
+  `setInSimulation`, `withProvenance`, `withMatchLock`,
+  `inMemoryVarStorage`/`fileVarStorage`, `saveVariables`/
+  `loadVariables`) and Java/Kotlin examples included.
 
 ## [0.3.1] - 2026-12-21
 

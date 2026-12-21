@@ -12,14 +12,25 @@ import java.util.Set;
  *
  * <p>Note: {@link #collect(Var)} still sets the value to null, so a var
  * with a non-null validator refuses collection (that is the validator
- * doing its job).
+ * doing its job), and the match lock refuses it too. A refused
+ * collection leaves the var exactly as it was, mutability included.
  */
 public class GarbageCollector {
     public GarbageCollector() {}
 
     public void collect(Var<?> var) {
+        boolean wasMutable = var.isMutable();
         var.makeMutable();
-        var.set(null);
+        try {
+            @SuppressWarnings("unchecked")
+            Var<Object> unchecked = (Var<Object>) var;
+            unchecked.set(null, "garbage-collector", VarChangeSource.SYSTEM);
+        } catch (RuntimeException e) {
+            if (!wasMutable) {
+                var.makeFinal();
+            }
+            throw e;
+        }
         var.makeFinal();
     }
 

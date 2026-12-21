@@ -19,6 +19,8 @@ rootProject.name = "FTCUtils"
 
 include(":logger")
 include(":core")
+include(":health")
+include(":power")
 include(":ftc")
 include(":telemetry")
 include(":test-utils")
