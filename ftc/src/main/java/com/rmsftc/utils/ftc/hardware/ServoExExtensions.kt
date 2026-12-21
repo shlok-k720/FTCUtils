@@ -30,3 +30,14 @@ fun CRServo.toServoEx(
     it.setPositionController(positionController)
     it.setPositionSensor(sensor)
 }
+
+/** Elevator gravity feedforward on this actuator's position controller. */
+fun Actuator.gravityConstant(kG: Double): Actuator = also { setGravityConstant(kG) }
+
+/** Arm gravity feedforward: `kG * cos(position * angleScale + angleOffset)`. */
+fun Actuator.gravityArm(kG: Double, angleScale: Double = 1.0, angleOffset: Double = 0.0): Actuator =
+    also { setGravityArm(kG, angleScale, angleOffset) }
+
+/** Arm gravity feedforward from an angle source (radians, 0 = horizontal). */
+fun Actuator.gravityArm(kG: Double, angleRadians: () -> Double): Actuator =
+    also { setGravityArm(kG, angleRadians) }

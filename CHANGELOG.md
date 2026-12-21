@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write cache and extensible `ServoMode`/`ServoModes`
   (STANDARD/CONTINUOUS/POSITION + custom). Kotlin `toServoEx()`.
 - Position control: `MotorMode.POSITION` + core `PositionController`
-  (PIDF + kS), `setPosition(ticks)`/`setPositionRevolutions`,
+  (PIDF + kS + gravity `kG`: `GravityMode.CONSTANT` elevator /
+  `COSINE` arm `kG*cos(angle)`, via `setGravityConstant`/`setGravityArm`
+  on the controller or any `Actuator`), `setPosition(ticks)`/`setPositionRevolutions`,
   `setPositionLimits`, `atTarget(tolerance)` on motors and servos.
   `MotorEx.getPosition()` now returns `double` ticks
   (`getCurrentPosition()` stays `int`); `resetEncoder()` added.

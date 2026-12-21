@@ -2,6 +2,7 @@ package com.rmsftc.utils.ftc.hardware;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.rmsftc.utils.control.PositionController;
 import com.rmsftc.utils.test.hardware.FakeDcMotorEx;
@@ -71,5 +72,24 @@ class MotorExPositionTest {
         assertTrue(motor.getPosition() > 0);
         ((MotorEx) motor).resetEncoder();
         assertEquals(0.0, motor.getPosition(), 1e-9);
+    }
+
+    @Test
+    void gravityThroughActuator() {
+        MotorEx lift = new MotorEx(new FakeDcMotorEx());
+        lift.setGravityConstant(0.12);
+        lift.setPosition(0);
+        lift.update(0.02);
+        assertEquals(0.12, lift.getAppliedPower(), 1e-9);
+
+        MotorEx arm = new MotorEx(new FakeDcMotorEx());
+        arm.setGravityArm(0.25, Math.PI * 2 / 560.0, 0.0);
+        arm.setPosition(0);
+        arm.update(0.02);
+        assertEquals(0.25, arm.getAppliedPower(), 1e-9);
+
+        MotorEx custom = new MotorEx(new FakeDcMotorEx());
+        custom.setPositionController((setpoint, input) -> 0.0);
+        assertThrows(UnsupportedOperationException.class, () -> custom.setGravityConstant(0.1));
     }
 }

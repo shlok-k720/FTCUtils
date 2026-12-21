@@ -26,4 +26,16 @@ class ServoExKotlinTest {
         assertEquals(-0.4, fake.power, 1e-9)
         assertEquals("CONTINUOUS", intake.modeName)
     }
+
+    @Test
+    fun gravityExtensions() {
+        val lift: Actuator = FakeCRServo().toServoEx().gravityConstant(0.12)
+        lift.setPosition(0.0)
+        // Continuous servo closed-loop needs a sensor; gravity is on its controller.
+        val controller = lift.positionController as com.rmsftc.utils.control.PositionController
+        assertEquals(0.12, controller.gravityFeedforward(0.0), 1e-12)
+        val arm: Actuator = FakeCRServo().toServoEx().gravityArm(0.25) { 0.0 }
+        val armController = arm.positionController as com.rmsftc.utils.control.PositionController
+        assertEquals(0.25, armController.gravityFeedforward(123.0), 1e-12)
+    }
 }
