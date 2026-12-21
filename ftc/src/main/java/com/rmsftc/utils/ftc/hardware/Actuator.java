@@ -81,7 +81,7 @@ public interface Actuator {
 
     /**
      * This actuator's own velocity controller. Configure it directly —
-     * gains, gravity ({@code getVelocityController().setGravityConstant(...)}).
+     * gains ({@code getVelocityController().kV.set(...)}).
      * Do not share between actuators.
      */
     VelocityController getVelocityController();

@@ -526,7 +526,7 @@ public interface Controller extends MathOperand<Controller> {
      * A velocity loop with gains {@code kP} (proportional), {@code kV}
      * (velocity feedforward), {@code kS} (static friction) — Pedro
      * Pathing's {@code pvs}. Returns this library's
-     * {@link VelocityController}, so gravity/copy/gain Vars come with it.
+     * {@link VelocityController}, so copy/gain Vars come with it.
      */
     static VelocityController pvs(double kP, double kV, double kS) {
         return new VelocityController(c -> {

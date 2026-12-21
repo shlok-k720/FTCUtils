@@ -37,11 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-kD*velocity`; separate name because the 3-arg `evaluate` here is
   dt), and `Controller.pvs(kP, kV, kS)` returning a
   `VelocityController`. Compositions/piecewise forward velocity.
-- `VelocityController` gains the same gravity utility as
-  `PositionController` (`kG`, `setGravityConstant`/`setGravityArm`/
-  `clearGravity`/`gravityFeedforward`, copied by `copy()`); a
-  continuous `ServoEx` with a position sensor now also runs
-  closed-loop velocity (`ServoMode.VELOCITY`).
+- A continuous `ServoEx` with a position sensor now also runs
+  closed-loop velocity (`ServoMode.VELOCITY`). Gravity (`kG`) lives
+  on `PositionController` only, not `VelocityController`.
 
 ### Changed
 
@@ -60,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each actuator owns its two controllers, typed:
   `getPositionController()` returns its `PositionController` and
   `getVelocityController()` its `VelocityController` — configure
-  gains/gravity on them directly. The `Actuator` default
+  gains on them directly (gravity on the position one). The `Actuator` default
   `setGravityConstant`/`setGravityArm` and the
   `setPositionController`/`setVelocityController` setters are removed;
   direct `setPower(...)` still works and leaves velocity/position mode.

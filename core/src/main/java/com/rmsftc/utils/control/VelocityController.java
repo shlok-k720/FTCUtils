@@ -4,7 +4,6 @@ import com.rmsftc.utils.config.Configurator;
 import com.rmsftc.utils.config.vars.Var;
 
 import java.util.Objects;
-import java.util.function.DoubleSupplier;
 
 /**
  * A velocity loop as its own {@link Controller}: PIDF gains ({@code p},
@@ -50,15 +49,6 @@ public class VelocityController implements Controller {
     public final Var<Double> kV = new Var<>(0.0);
     /** Acceleration feedforward: power per (tick/sec per second) of target change. */
     public final Var<Double> kA = new Var<>(0.0);
-    /** Gravity feedforward power; how it applies is {@link #gravityMode}. Same utility as {@link PositionController}. */
-    public final Var<Double> kG = new Var<>(0.0);
-    public final Var<GravityMode> gravityMode = new Var<>(GravityMode.NONE);
-    /** Radians per position unit for COSINE (e.g. {@code 2*PI/ticksPerRev}); 1 if the supplier gives radians. */
-    public final Var<Double> gravityAngleScale = new Var<>(1.0);
-    /** Radians added to the COSINE angle; set so angle 0 is arm-horizontal. */
-    public final Var<Double> gravityAngleOffset = new Var<>(0.0);
-    private DoubleSupplier gravityAngleSupplier;
-
     private final Controller delegate;
 
     public VelocityController() {
@@ -67,8 +57,7 @@ public class VelocityController implements Controller {
 
     public VelocityController(Configurator<VelocityController> configurator) {
         Objects.requireNonNull(configurator, "configurator").configure(this);
-        this.delegate = Controller.sum(pidf(), feedforward(),
-                (setpoint, input) -> gravityFeedforward());
+        this.delegate = Controller.sum(pidf(), feedforward());
     }
 
     /** The PIDF part alone, using these gains (read live). Fresh state each call. */
@@ -81,57 +70,6 @@ public class VelocityController implements Controller {
         return Controller.feedforward(kS::get, kV::get, kA::get);
     }
 
-    /** Elevator gravity: constant {@code kG} power holding against gravity. */
-    public VelocityController setGravityConstant(double kG) {
-        this.kG.set(kG); gravityMode.set(GravityMode.CONSTANT); return this;
-    }
-
-    /**
-     * Arm gravity from a position source: {@code kG*cos(position*angleScale+angleOffset)}.
-     * A velocity loop's input is velocity, so the arm angle needs its own
-     * source (encoder ticks with {@code angleScale = 2*PI/ticksPerRev}).
-     */
-    public VelocityController setGravityArm(double kG, DoubleSupplier position,
-                                            double angleScale, double angleOffset) {
-        this.kG.set(kG); gravityMode.set(GravityMode.COSINE);
-        gravityAngleScale.set(angleScale); gravityAngleOffset.set(angleOffset);
-        gravityAngleSupplier = Objects.requireNonNull(position, "position");
-        return this;
-    }
-
-    /** Arm gravity from an angle source (radians, 0 = horizontal), e.g. an absolute encoder. */
-    public VelocityController setGravityArm(double kG, DoubleSupplier angleRadians) {
-        return setGravityArm(kG, angleRadians, 1.0, 0.0);
-    }
-
-    public VelocityController clearGravity() {
-        kG.set(0.0); gravityMode.set(GravityMode.NONE); gravityAngleSupplier = null; return this;
-    }
-
-    /** Gravity power right now (COSINE reads the angle/position source). */
-    public double gravityFeedforward() {
-        switch (gravityMode.get()) {
-            case CONSTANT: return kG.get();
-            case COSINE:
-                double angle = gravityAngleSupplier == null ? 0.0
-                        : gravityAngleSupplier.getAsDouble() * gravityAngleScale.get()
-                        + gravityAngleOffset.get();
-                return kG.get() * Math.cos(angle);
-            default: return 0.0;
-        }
-    }
-
-    /** Gravity power at measured {@code position} (position units), as on {@link PositionController}. */
-    public double gravityFeedforward(double position) {
-        switch (gravityMode.get()) {
-            case CONSTANT: return kG.get();
-            case COSINE:
-                return kG.get() * Math.cos(position * gravityAngleScale.get()
-                        + gravityAngleOffset.get());
-            default: return 0.0;
-        }
-    }
-
     /** A new controller with the same gain values and fresh state, for another motor. */
     public VelocityController copy() {
         VelocityController copy = new VelocityController(c -> {
@@ -142,12 +80,7 @@ public class VelocityController implements Controller {
             c.kS.set(kS.get());
             c.kV.set(kV.get());
             c.kA.set(kA.get());
-            c.kG.set(kG.get());
-            c.gravityMode.set(gravityMode.get());
-            c.gravityAngleScale.set(gravityAngleScale.get());
-            c.gravityAngleOffset.set(gravityAngleOffset.get());
         });
-        copy.gravityAngleSupplier = gravityAngleSupplier;
         return copy;
     }
 

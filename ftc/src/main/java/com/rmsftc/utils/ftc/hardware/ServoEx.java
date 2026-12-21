@@ -283,7 +283,7 @@ public class ServoEx implements Actuator {
     /** This servo's own position controller; configure gains/gravity on it directly. */
     @Override public PositionController getPositionController() { return positionController; }
 
-    /** This servo's own velocity controller; configure gains/gravity on it directly. */
+    /** This servo's own velocity controller; configure gains on it directly. */
     @Override public VelocityController getVelocityController() { return velocityController; }
 
     @Override public void setPositionLimits(double min, double max) { setRange(min, max); }

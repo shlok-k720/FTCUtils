@@ -339,7 +339,7 @@ public class MotorEx implements Actuator {
         this.motorConfig = Objects.requireNonNull(config, "config");
     }
 
-    /** This motor's own velocity controller; configure gains/gravity on it directly. */
+    /** This motor's own velocity controller; configure gains on it directly. */
     @Override public VelocityController getVelocityController() {
         return velocityController;
     }

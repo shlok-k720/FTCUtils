@@ -28,15 +28,13 @@ class ServoExKotlinTest {
     }
 
     @Test
-    fun gravityOnOwnedControllers() {
+    fun gravityOnPositionController() {
         val lift: Actuator = FakeCRServo().toServoEx()
         lift.positionController.setGravityConstant(0.12)
         assertEquals(0.12, lift.positionController.gravityFeedforward(0.0), 1e-12)
         val arm: Actuator = FakeCRServo().toServoEx()
         arm.positionController.setGravityArm(0.25) { 0.0 }
         assertEquals(0.25, arm.positionController.gravityFeedforward(123.0), 1e-12)
-        arm.velocityController.setGravityConstant(0.1)
-        assertEquals(0.1, arm.velocityController.gravityFeedforward(), 1e-12)
         arm.setDirection(Direction.REVERSE)
         assertEquals(Direction.REVERSE, arm.direction)
     }

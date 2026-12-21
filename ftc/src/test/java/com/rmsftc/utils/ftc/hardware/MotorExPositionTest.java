@@ -86,12 +86,10 @@ class MotorExPositionTest {
         arm.update(0.02);
         assertEquals(0.25, arm.getAppliedPower(), 1e-9);
 
-        // Velocity controller has the same gravity utility; setPower still direct.
+        // setPower still direct, leaving velocity mode.
         MotorEx vel = new MotorEx(new FakeDcMotorEx());
-        vel.getVelocityController().setGravityConstant(0.12);
         vel.setVelocity(0);
         vel.update(0.02);
-        assertEquals(0.12, vel.getAppliedPower(), 1e-9);
         vel.setPower(0.3);
         assertEquals("POWER", vel.getModeName());
         vel.update(0.02);

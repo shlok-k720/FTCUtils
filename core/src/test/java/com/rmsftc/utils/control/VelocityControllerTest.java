@@ -104,18 +104,4 @@ class VelocityControllerTest {
         assertEquals(0.1, config.pidf().evaluate(1400.0, 0.0, 0.02), 1e-12);
         assertEquals(0.05, config.feedforward().evaluate(1400.0, 0.0, 0.02), 1e-12);
     }
-
-    @Test
-    void gravityUtilityParityWithPositionController() {
-        VelocityController elevator = new VelocityController(c -> c.setGravityConstant(0.12));
-        assertEquals(0.12, elevator.evaluate(0.0, 0.0, 0.02), 1e-12);
-        VelocityController arm = new VelocityController(
-                c -> c.setGravityArm(0.25, () -> 140.0, Math.PI * 2 / 560.0, 0.0));
-        assertEquals(0.25 * Math.cos(Math.PI / 2), arm.gravityFeedforward(), 1e-12);
-        assertEquals(0.25, arm.gravityFeedforward(0.0), 1e-12);
-        VelocityController copy = arm.copy();
-        assertEquals(arm.gravityFeedforward(), copy.gravityFeedforward(), 1e-12);
-        copy.clearGravity();
-        assertEquals(0.0, copy.gravityFeedforward(), 1e-12);
-    }
 }
