@@ -137,4 +137,47 @@ class UnitsTest {
         assertEquals(VelocityUnit.ticksPerSecond(560),
                 PositionUnit.ticks(560).perSecond());
     }
+
+    @Test
+    void revolutionsAreAnAngleUnit() {
+        assertEquals(360.0, AngleUnit.REVOLUTION.of(1)
+                .convertTo(AngleUnit.DEGREE).getValue(), EPS);
+        assertEquals(2 * Math.PI, AngleUnit.REVOLUTION.of(1)
+                .convertTo(AngleUnit.RADIAN).getValue(), EPS);
+    }
+
+    @Test
+    void unitDivisionAngleOverTime() {
+        // 180 deg in 2 s = 90 deg/s = 15 rev/min.
+        NumericalValue<CompoundUnit> v = AngleUnit.DEGREE.of(180)
+                .dividedBy(TimeUnit.SECOND.of(2));
+        assertEquals(90.0, v.getValue(), EPS);
+        assertEquals(15.0, v.convertTo(
+                AngleUnit.REVOLUTION.divide(TimeUnit.MINUTE)).getValue(), EPS);
+        // Typed: position unit per time unit is a velocity unit.
+        assertEquals(1.0, PositionUnit.REVOLUTION.per(TimeUnit.MINUTE).of(60)
+                .convertTo(VelocityUnit.REVOLUTIONS_PER_SECOND).getValue(), EPS);
+        assertEquals(1.0, PositionUnit.DEGREE.per(TimeUnit.SECOND).of(360)
+                .convertTo(VelocityUnit.REVOLUTIONS_PER_SECOND).getValue(), EPS);
+    }
+
+    @Test
+    void unitMultiplicationVelocityTimesTimeIsAngle() {
+        // 90 deg/s for 2 s = 180 deg = 0.5 rev.
+        NumericalValue<CompoundUnit> a = AngleUnit.DEGREE.divide(TimeUnit.SECOND)
+                .of(90).times(TimeUnit.SECOND.of(2));
+        assertEquals(180.0, a.getValue(), EPS);
+        assertEquals(0.5, a.convertTo(
+                AngleUnit.REVOLUTION.multiply(NumberUnitless())).getValue(), EPS);
+        // Typed: velocity unit times time unit is a position unit.
+        assertEquals(180.0, VelocityUnit.DEGREES_PER_SECOND
+                .times(TimeUnit.SECOND).of(180)
+                .convertTo(PositionUnit.DEGREE).getValue(), EPS);
+        assertEquals(60.0, VelocityUnit.RPM.times(TimeUnit.MINUTE).of(60)
+                .convertTo(PositionUnit.REVOLUTION).getValue(), EPS);
+    }
+
+    private static NumericalUnit<?> NumberUnitless() {
+        return com.rmsftc.utils.math.units.basic.NumberUnit.INST;
+    }
 }

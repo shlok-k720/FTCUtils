@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Compound units: `NumericalUnit.divide/multiply` and
+  `NumericalValue.dividedBy/times` give `CompoundUnit` values
+  (angle/time = velocity, velocity*time = angle, rev/min, ...);
+  Kotlin `/` and `*` operators. `AngleUnit.REVOLUTION` added.
+  Typed forms: `PositionUnit.per(TimeUnit)` -> `VelocityUnit`,
+  `VelocityUnit.times(TimeUnit)` -> `PositionUnit`.
+
 - `Actuator` interface (power/velocity/position/update/stop) implemented
   by `MotorEx` and the new `ServoEx`. `ServoEx` wraps a standard `Servo`
   (position 0..1/degrees, range, reversed) or a continuous `CRServo`

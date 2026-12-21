@@ -8,7 +8,8 @@ import com.rmsftc.utils.math.units.NumericalUnit
  */
 enum class AngleUnit(val factor: Double) : NumericalUnit<AngleUnit> {
     DEGREE(180.0 / Math.PI),
-    RADIAN(1.0);
+    RADIAN(1.0),
+    REVOLUTION(1.0 / (2.0 * Math.PI));
     override fun baseFactor(): com.rmsftc.utils.math.units.NumericalValue<AngleUnit> {
         return com.rmsftc.utils.math.units.NumericalValue.of(factor, this)
     }
@@ -42,3 +43,11 @@ enum class NumberUnit : NumericalUnit<NumberUnit> {
         return com.rmsftc.utils.math.units.NumericalValue.of(1.0, this)
     }
 }
+
+/** Unit division: `AngleUnit.DEGREE / TimeUnit.SECOND` is deg/s. */
+operator fun NumericalUnit<*>.div(other: NumericalUnit<*>):
+        com.rmsftc.utils.math.units.CompoundUnit = divide(other)
+
+/** Unit multiplication: velocity unit * time unit is an angle unit. */
+operator fun NumericalUnit<*>.times(other: NumericalUnit<*>):
+        com.rmsftc.utils.math.units.CompoundUnit = multiply(other)

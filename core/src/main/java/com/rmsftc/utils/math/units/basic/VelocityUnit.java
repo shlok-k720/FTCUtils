@@ -71,6 +71,18 @@ public final class VelocityUnit implements NumericalUnit<VelocityUnit> {
         return new VelocityUnit(name, perRevPerSecond);
     }
 
+    /**
+     * This velocity unit times a time unit, as a position unit:
+     * velocity times time is position, e.g.
+     * {@code DEGREES_PER_SECOND.times(TimeUnit.SECOND)} converts like
+     * {@link PositionUnit#DEGREE}.
+     */
+    public PositionUnit times(TimeUnit time) {
+        java.util.Objects.requireNonNull(time, "time");
+        return PositionUnit.of(name + "*" + time.name().toLowerCase(),
+                factor * time.baseFactor().getValue());
+    }
+
     /** Display name, e.g. {@code "tick/s"}, {@code "rpm"}. */
     public String getName() { return name; }
 

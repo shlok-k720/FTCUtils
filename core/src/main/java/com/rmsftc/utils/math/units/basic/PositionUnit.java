@@ -90,6 +90,17 @@ public final class PositionUnit implements NumericalUnit<PositionUnit> {
         return VelocityUnit.of(name + "/s", factor);
     }
 
+    /**
+     * This position unit divided by a time unit, as a velocity unit:
+     * {@code REVOLUTION.per(TimeUnit.MINUTE)} is RPM,
+     * {@code DEGREE.per(TimeUnit.SECOND)} is degrees per second.
+     */
+    public VelocityUnit per(TimeUnit time) {
+        java.util.Objects.requireNonNull(time, "time");
+        return VelocityUnit.of(name + "/" + time.name().toLowerCase(),
+                factor / time.baseFactor().getValue());
+    }
+
     @Override public NumericalValue<PositionUnit> baseFactor() {
         return NumericalValue.of(factor, this);
     }

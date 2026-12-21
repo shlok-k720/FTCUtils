@@ -58,6 +58,26 @@ public class NumericalValue<U extends NumericalUnit<U>> implements MathOperand<N
         return of(value % other.unit.convertTo(other, unit).getValue(), unit);
     }
 
+    /**
+     * This value times a value of another kind, in compound units:
+     * velocity times time is an angle, e.g.
+     * {@code degPerSec.times(seconds)}.
+     */
+    public NumericalValue<CompoundUnit> times(NumericalValue<?> other) {
+        return NumericalValue.of(value * other.getValue(),
+                unit.multiply(other.getUnit()));
+    }
+
+    /**
+     * This value divided by a value of another kind, in compound
+     * units: angle divided by time is a velocity, e.g.
+     * {@code degrees.dividedBy(seconds)}.
+     */
+    public NumericalValue<CompoundUnit> dividedBy(NumericalValue<?> other) {
+        return NumericalValue.of(value / other.getValue(),
+                unit.divide(other.getUnit()));
+    }
+
     /** This value scaled by {@code scalar}, keeping the unit. */
     public NumericalValue<U> multiply(double scalar) {
         return of(value * scalar, unit);

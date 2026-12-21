@@ -43,6 +43,16 @@ public interface NumericalUnit<U extends NumericalUnit<U>> {
         return new NumericalValue<>(inBase * baseFactor().getValue(), (U) this);
     }
 
+    /** This unit divided by {@code other}: angle/time, distance/time, ... */
+    default CompoundUnit divide(NumericalUnit<?> other) {
+        return CompoundUnit.divide(this, other);
+    }
+
+    /** This unit times {@code other}: velocity*time, ... */
+    default CompoundUnit multiply(NumericalUnit<?> other) {
+        return CompoundUnit.multiply(this, other);
+    }
+
     /** Creates a value of {@code value} in this unit. */
     default NumericalValue<U> of(double value) {
         return new NumericalValue<>(value, (U) this);
