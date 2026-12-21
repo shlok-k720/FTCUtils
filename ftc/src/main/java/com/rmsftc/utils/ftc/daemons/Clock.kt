@@ -35,7 +35,7 @@ import java.util.Objects
  */
 class Clock @JvmOverloads constructor(
     /** The underlying time source (core clock). */
-    val source: CoreClock = CoreClock.SYSTEM,
+    val source: CoreClock = CoreClock.instance,
 ) : Daemon {
 
     /** Immutable snapshot, swapped atomically per tick. */

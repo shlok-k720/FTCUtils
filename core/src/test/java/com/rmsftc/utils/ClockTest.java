@@ -5,6 +5,7 @@ import com.rmsftc.utils.math.units.basic.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClockTest {
@@ -23,10 +24,23 @@ class ClockTest {
 
     @Test
     void systemClockReportsNanoseconds() {
-        NumericalValue<TimeUnit> now = Clock.SYSTEM.now();
+        NumericalValue<TimeUnit> now = Clock.getInstance().now();
         assertEquals(TimeUnit.NANOSECOND, now.getUnit());
-        assertTrue(Clock.SYSTEM.nowNanos() > 0);
-        assertTrue(Clock.SYSTEM.nowSeconds() > 0);
+        assertTrue(Clock.getInstance().nowNanos() > 0);
+        assertTrue(Clock.getInstance().nowSeconds() > 0);
+    }
+
+    @Test
+    void instanceDefaultsToSystemAndCanBeReplaced() {
+        Clock previous = Clock.getInstance();
+        assertTrue(previous.nowNanos() > 0);
+        FakeClock fake = new FakeClock();
+        try {
+            Clock.setInstance(fake);
+            assertSame(fake, Clock.getInstance());
+        } finally {
+            Clock.setInstance(previous);
+        }
     }
 
     @Test

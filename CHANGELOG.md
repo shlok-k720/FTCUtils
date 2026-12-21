@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Core `Clock.instance` (Java: `Clock.getInstance()` /
+  `Clock.setInstance(...)`): the shared clock. `Clock.SYSTEM` is
+  removed (breaking) — read `Clock.instance` everywhere so swapping
+  in a fake clock takes effect; `Clock.system()` makes a fresh
+  system clock. Core `Clock` is now a Kotlin `fun interface`.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

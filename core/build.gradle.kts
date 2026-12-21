@@ -15,6 +15,9 @@ java {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_1_8
+        // Clock is a Kotlin fun interface with default methods Java
+        // implementers rely on (now/nowNanos/...).
+        freeCompilerArgs.add("-Xjvm-default=all")
     }
 }
 

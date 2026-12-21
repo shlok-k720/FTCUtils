@@ -35,7 +35,7 @@ public interface NumericalUnit<U extends NumericalUnit<U>> {
     default NumericalValue<U> convertFrom(NumericalValue<U> value, NumericalUnit<U> valueUnit) {
         // Same unit: return the value unchanged. The round-trip through
         // base units (value / f * f in double) is not exact and drifted
-        // Clock.SYSTEM.nowNanos() by ±1 ns.
+        // Clock.getInstance().nowNanos() by ±1 ns.
         if (valueUnit.equals(this)) {
             return value;
         }
