@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Actuator` interface (power/velocity/position/update/stop) implemented
+  by `MotorEx` and the new `ServoEx`. `ServoEx` wraps a standard `Servo`
+  (position 0..1/degrees, range, reversed) or a continuous `CRServo`
+  (power, closed-loop position via `setPositionSensor`), with limiter +
+  write cache and extensible `ServoMode`/`ServoModes`
+  (STANDARD/CONTINUOUS/POSITION + custom). Kotlin `toServoEx()`.
+- Position control: `MotorMode.POSITION` + core `PositionController`
+  (PIDF + kS), `setPosition(ticks)`/`setPositionRevolutions`,
+  `setPositionLimits`, `atTarget(tolerance)` on motors and servos.
+  `MotorEx.getPosition()` now returns `double` ticks
+  (`getCurrentPosition()` stays `int`); `resetEncoder()` added.
+- `MecanumDrive` holds `Actuator` wheels; beef-up: wheel accessors,
+  deadband + input shaping, velocity mode, heading-supplier
+  field-centric, direction/zero-power/encoder-reset fan-out, encoder
+  odometry (`getOdometryPose`), current draw.
+- `SwerveDrive` + `SwerveModule`: drive+steer actuators, kinematics,
+  field-centric, optimization, X-lock, velocity mode, deadband/shaping.
+
 ### Changed
 
 - `VelocityConfig` split in two: `MotorConfig` (core `control`) now

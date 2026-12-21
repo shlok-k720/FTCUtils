@@ -6,6 +6,7 @@ import com.rmsftc.utils.control.Limiter;
 import com.rmsftc.utils.control.LimiterConfig;
 import com.rmsftc.utils.control.PowerCache;
 import com.rmsftc.utils.control.MotorConfig;
+import com.rmsftc.utils.control.PositionController;
 import com.rmsftc.utils.control.VelocityController;
 
 import java.util.LinkedHashMap;
@@ -90,13 +91,17 @@ import java.util.Objects;
  *
  * <p>Not thread-safe: drive it from the OpMode loop thread.
  */
-public class MotorEx {
+public class MotorEx implements Actuator {
     private final DcMotorEx motor;
     private final Limiter limiter;
     private final PowerCache cache;
     private final Map<String, MotorMode> customModes = new LinkedHashMap<>();
     private MotorConfig motorConfig;
     private Controller velocityController;
+    private Controller positionController = new PositionController();
+    private double targetPosition = 0.0;
+    private double minPosition = Double.NEGATIVE_INFINITY;
+    private double maxPosition = Double.POSITIVE_INFINITY;
     private MotorMode mode = MotorMode.POWER;
     private double targetPower = 0.0;
     private double targetVelocity = 0.0;
@@ -203,7 +208,7 @@ public class MotorEx {
     }
 
     /** The active mode's name, e.g. {@code "POWER"}, {@code "VELOCITY"}, or a custom name. */
-    public String getModeName() {
+    @Override public String getModeName() {
         return mode.name();
     }
 
@@ -265,13 +270,13 @@ public class MotorEx {
      * velocity or any custom mode). Nothing reaches the motor until
      * {@link #update(double)}.
      */
-    public void setPower(double power) {
+    @Override public void setPower(double power) {
         setMode(MotorMode.POWER);
         this.targetPower = power;
     }
 
     /** The power the wrapped motor itself reports ({@code DcMotorEx.getPower()}). */
-    public double getPower() {
+    @Override public double getPower() {
         return motor.getPower();
     }
 
@@ -280,7 +285,7 @@ public class MotorEx {
      * <em>target</em>, not what the motor was last told. For that, see
      * {@link #getAppliedPower()}.
      */
-    public double getTargetPower() {
+    @Override public double getTargetPower() {
         return targetPower;
     }
 
@@ -294,7 +299,7 @@ public class MotorEx {
      * The target is clamped to the {@link MotorConfig} {@code maxVelocity} when the
      * loop runs.
      */
-    public void setVelocity(double ticksPerSecond) {
+    @Override public void setVelocity(double ticksPerSecond) {
         setMode(MotorMode.VELOCITY);
         this.targetVelocity = ticksPerSecond;
     }
@@ -305,7 +310,7 @@ public class MotorEx {
     }
 
     /** The wanted velocity from the last {@link #setVelocity}, ticks/sec. */
-    public double getTargetVelocity() {
+    @Override public double getTargetVelocity() {
         return targetVelocity;
     }
 
@@ -347,20 +352,67 @@ public class MotorEx {
         this.velocityController = Objects.requireNonNull(controller, "controller");
     }
 
+    // ------------------------- Position mode -------------------------
+
+    /**
+     * Sets wanted encoder position in ticks and enters
+     * {@link MotorMode#POSITION}: each update evaluates the position
+     * controller against the encoder. Target clamped to position limits.
+     */
+    @Override public void setPosition(double ticks) {
+        setMode(MotorMode.POSITION);
+        this.targetPosition = ticks;
+    }
+
+    /** {@link #setPosition(double)} in output-shaft revolutions. */
+    public void setPositionRevolutions(double revolutions) {
+        setPosition(revolutions * ticksPerRev());
+    }
+
+    @Override public double getTargetPosition() { return targetPosition; }
+
+    public boolean isPositionMode() { return mode == MotorMode.POSITION; }
+
+    @Override public Controller getPositionController() { return positionController; }
+
+    @Override public void setPositionController(Controller controller) {
+        this.positionController = Objects.requireNonNull(controller, "controller");
+    }
+
+    @Override public void setPositionLimits(double minTicks, double maxTicks) {
+        if (!(minTicks <= maxTicks)) throw new IllegalArgumentException("min must be <= max");
+        this.minPosition = minTicks;
+        this.maxPosition = maxTicks;
+    }
+
+    @Override public double getPositionLimitMin() { return minPosition; }
+
+    @Override public double getPositionLimitMax() { return maxPosition; }
+
+    double clampPositionTarget(double ticks) {
+        return Math.max(minPosition, Math.min(maxPosition, ticks));
+    }
+
+    /** Resets encoder to zero (STOP_AND_RESET_ENCODER, back to RUN_WITHOUT_ENCODER). */
+    public void resetEncoder() {
+        motor.setMode(com.qualcomm.robotcore.hardware.DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        motor.setMode(com.qualcomm.robotcore.hardware.DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+    }
+
     // ------------------------- Encoder -------------------------
 
     /** Encoder position in ticks ({@code DcMotorEx.getCurrentPosition()}). */
-    public int getPosition() {
+    @Override public double getPosition() {
         return motor.getCurrentPosition();
     }
 
-    /** Alias for {@link #getPosition()}, named as on the SDK motor. */
+    /** Encoder position in ticks as an int, named as on the SDK motor. */
     public int getCurrentPosition() {
-        return getPosition();
+        return motor.getCurrentPosition();
     }
 
     /** Measured encoder velocity in ticks/sec ({@code DcMotorEx.getVelocity()}). */
-    public double getVelocity() {
+    @Override public double getVelocity() {
         return motor.getVelocity();
     }
 
@@ -397,7 +449,7 @@ public class MotorEx {
      * The power last actually written to the motor, or NaN if nothing has
      * been written yet (or since {@link #reset()}).
      */
-    public double getAppliedPower() {
+    @Override public double getAppliedPower() {
         return cache.getLastWritten();
     }
 
@@ -410,7 +462,7 @@ public class MotorEx {
      *
      * @return whether a power write was actually sent to the motor
      */
-    public boolean update(double dtSeconds) {
+    @Override public boolean update(double dtSeconds) {
         double raw = mode.computePower(this, dtSeconds);
         double limited = limiter.limit(raw, dtSeconds);
         if (!cache.shouldWrite(limited)) {
@@ -447,10 +499,11 @@ public class MotorEx {
      * see {@link #stopNow()}. To decelerate under velocity control
      * instead, {@code setVelocity(0)}.
      */
-    public void stop() {
+    @Override public void stop() {
         setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
+        targetPosition = getPosition();
     }
 
     /**
@@ -458,11 +511,12 @@ public class MotorEx {
      * zero, velocity controller reset, and zero is written to the motor
      * immediately, whatever the cache last recorded.
      */
-    public void stopNow() {
+    @Override public void stopNow() {
         setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
         velocityController.reset();
+        positionController.reset();
         limiter.reset(0.0);
         motor.setPower(0.0);
         cache.recordWritten(0.0);
@@ -474,11 +528,12 @@ public class MotorEx {
      * writes even if the power is unchanged, because the cache no longer
      * remembers the last write.
      */
-    public void reset() {
+    @Override public void reset() {
         setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
         velocityController.reset();
+        positionController.reset();
         limiter.reset(0.0);
         cache.invalidate();
     }

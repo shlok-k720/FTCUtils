@@ -65,6 +65,24 @@ public interface MotorMode {
         @Override public String toString() { return "MotorMode.VELOCITY"; }
     };
 
+    /**
+     * Raw power is the position controller evaluated at the
+     * (limit-clamped) target ticks against the encoder position.
+     * Entering resets the position controller.
+     */
+    MotorMode POSITION = new MotorMode() {
+        @Override public double computePower(MotorEx motor, double dtSeconds) {
+            double target = motor.clampPositionTarget(motor.getTargetPosition());
+            return motor.getPositionController()
+                    .evaluate(target, motor.getPosition(), dtSeconds);
+        }
+        @Override public String name() { return "POSITION"; }
+        @Override public void onEnter(MotorEx motor) {
+            motor.getPositionController().reset();
+        }
+        @Override public String toString() { return "MotorMode.POSITION"; }
+    };
+
     /** Wraps a lambda (or any mode) with a name, keeping its enter/exit hooks. */
     static MotorMode of(String name, MotorMode mode) {
         java.util.Objects.requireNonNull(name, "name");

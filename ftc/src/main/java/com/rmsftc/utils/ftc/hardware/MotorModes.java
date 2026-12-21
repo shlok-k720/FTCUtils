@@ -58,6 +58,7 @@ public final class MotorModes {
         Objects.requireNonNull(name, "name");
         if (MotorMode.POWER.name().equals(name)) return MotorMode.POWER;
         if (MotorMode.VELOCITY.name().equals(name)) return MotorMode.VELOCITY;
+        if (MotorMode.POSITION.name().equals(name)) return MotorMode.POSITION;
         synchronized (REGISTRY) {
             MotorMode mode = REGISTRY.get(name);
             if (mode != null) return mode;
@@ -69,7 +70,7 @@ public final class MotorModes {
     /** Whether {@code name} resolves to a built-in or registered mode. */
     public static boolean isRegistered(String name) {
         if (name == null) return false;
-        if (MotorMode.POWER.name().equals(name) || MotorMode.VELOCITY.name().equals(name)) return true;
+        if (MotorMode.POWER.name().equals(name) || MotorMode.VELOCITY.name().equals(name) || MotorMode.POSITION.name().equals(name)) return true;
         synchronized (REGISTRY) {
             return REGISTRY.containsKey(name);
         }
@@ -77,7 +78,7 @@ public final class MotorModes {
 
     /** Removes a custom mode. Built-ins cannot be removed. Returns whether one was removed. */
     public static boolean unregister(String name) {
-        if (name == null || MotorMode.POWER.name().equals(name) || MotorMode.VELOCITY.name().equals(name)) {
+        if (name == null || MotorMode.POWER.name().equals(name) || MotorMode.VELOCITY.name().equals(name) || MotorMode.POSITION.name().equals(name)) {
             return false;
         }
         synchronized (REGISTRY) {
@@ -90,6 +91,7 @@ public final class MotorModes {
         Set<String> names = new LinkedHashSet<>();
         names.add(MotorMode.POWER.name());
         names.add(MotorMode.VELOCITY.name());
+        names.add(MotorMode.POSITION.name());
         synchronized (REGISTRY) {
             names.addAll(REGISTRY.keySet());
         }
@@ -101,7 +103,7 @@ public final class MotorModes {
         if (name.isEmpty()) {
             throw new IllegalArgumentException("motor mode name must not be empty");
         }
-        if (MotorMode.POWER.name().equals(name) || MotorMode.VELOCITY.name().equals(name)) {
+        if (MotorMode.POWER.name().equals(name) || MotorMode.VELOCITY.name().equals(name) || MotorMode.POSITION.name().equals(name)) {
             throw new IllegalArgumentException(
                     "\"" + name + "\" is a built-in motor mode and cannot be registered over");
         }
