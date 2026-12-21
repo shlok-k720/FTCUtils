@@ -83,6 +83,24 @@ public final class VelocityUnit implements NumericalUnit<VelocityUnit> {
                 factor * time.baseFactor().getValue());
     }
 
+    /** The matching acceleration unit: this velocity unit per second. */
+    public AccelerationUnit perSecond() {
+        return AccelerationUnit.of(name.endsWith("/s")
+                ? name.substring(0, name.length() - 2) + "/s^2" : name + "/s^2", factor);
+    }
+
+    /** This velocity unit divided by a time unit, as an acceleration unit. */
+    public AccelerationUnit per(TimeUnit time) {
+        Objects.requireNonNull(time, "time");
+        return AccelerationUnit.of(name + "/" + time.name().toLowerCase(),
+                factor / time.baseFactor().getValue());
+    }
+
+    /** The position unit this is the rate of change of (same scale). */
+    public PositionUnit positionUnit() {
+        return PositionUnit.of(name.replace("/s", ""), factor);
+    }
+
     /** Display name, e.g. {@code "tick/s"}, {@code "rpm"}. */
     public String getName() { return name; }
 

@@ -33,6 +33,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `setFusionEnabled(false)` is the passthrough fallback, `setPose` a
   hard reset of both. Kotlin `localizer.fused { ... }`. Pedro stays
   `compileOnly` in both modules, as with the geometry family.
+- SysId characterization (`com.rmsftc.utils.control.sysid`): measure a
+  mechanism's feedforward gains instead of guessing them.
+  `SysIdRunner` runs quasistatic (slow power ramp) and dynamic (power
+  step) tests in both directions over any `SysIdMechanism` (ftc:
+  `ActuatorSysIdMechanism` adapts an `Actuator`, filling position
+  bounds from its limits), logging power, voltage, position, and
+  velocity per sample. `SysIdAnalyzer` fits
+  `power = kS*sign(velocity) + kV*velocity + kA*acceleration` (plus an
+  optional constant/cosine gravity term kG) by linear regression and
+  returns a `SysIdResult` with R-squared/RMSE, typed warnings, and
+  `applyTo(...)` for `VelocityController` / `PositionController` /
+  `ProfiledPositionController`, plus paste-ready Java/Kotlin
+  constants. Gains are in power units (what the controllers output);
+  volt versions are available at the nominal voltage. Safety is
+  mandatory: position bounds are required unless explicitly waived
+  for free-spinning mechanisms, and every tick enforces timeouts,
+  power/voltage caps, position bounds, a velocity cap, hard-stop
+  stall detection, a loop-stall watchdog, and sensor sanity, cutting
+  power immediately on any violation; `abort()` does the same on
+  demand. `SimulatedMotor` is a known-gains simulated plant for
+  practice and tests. CSV export/import of logged data included.
+- UtilDashboard `SysIdPage`: run tests, abort, fit, and copy Java or
+  Kotlin constants from the browser (one or several named
+  mechanisms). The OpMode loop must still tick `runner.update(dt)`;
+  the page warns when no loop is ticking.
+- Motion profiling (`com.rmsftc.utils.control.profile`):
+  `TrapezoidProfile` and jerk-limited `SCurveProfile` behind the
+  `MotionProfile` interface, with unit-typed `ProfileConstraints`
+  (max velocity/acceleration/jerk, converted into the position
+  unit's family) and `ProfileState` setpoints. Moving starts are
+  planned correctly: toward the goal, away from it (brake, then go),
+  too fast to stop (overshoot, stop, return), and non-zero goal
+  velocity hand-offs. `ProfiledPositionController` (core) tracks a
+  profile with PID + kS/kV/kA feedforward — the gains SysId
+  measures — and ftc `ProfiledActuatorController` drives an
+  `Actuator` with it, clamping goals to the actuator's limits.
+- Typed `AccelerationUnit` and `JerkUnit` (ticks/sec^2, RPM/sec,
+  ticks/sec^3, ...), with `VelocityUnit.perSecond()` /
+  `AccelerationUnit.perSecond()` chaining the unit family and
+  Kotlin DSLs/extensions for SysId config, constraints, profiles,
+  and actuator adapters.
 
 ## [0.3.1] - 2026-12-21
 
