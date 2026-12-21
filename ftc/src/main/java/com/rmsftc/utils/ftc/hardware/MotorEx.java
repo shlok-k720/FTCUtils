@@ -1,7 +1,6 @@
 package com.rmsftc.utils.ftc.hardware;
 
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.rmsftc.utils.control.Controller;
 import com.rmsftc.utils.control.Limiter;
 import com.rmsftc.utils.control.LimiterConfig;
 import com.rmsftc.utils.control.PowerCache;
@@ -39,8 +38,8 @@ import java.util.Objects;
  * {@link #setVelocity(double)} takes ticks/sec ({@link #setVelocityRpm}
  * for RPM); each {@code update(dt)} evaluates the velocity
  * {@link Controller} — PIDF + SVA feedforward ({@code kS}/{@code kV}/
- * {@code kA}) from its {@link VelocityController}, or any controller set with
- * {@link #setVelocityController} — at the target against the measured
+ * {@code kA}) from its own {@link VelocityController}
+ * ({@link #getVelocityController()}) — at the target against the measured
  * encoder velocity, and the resulting power still goes through the same
  * limiter and cache:
  *
@@ -97,8 +96,8 @@ public class MotorEx implements Actuator {
     private final PowerCache cache;
     private final Map<String, MotorMode> customModes = new LinkedHashMap<>();
     private MotorConfig motorConfig;
-    private Controller velocityController;
-    private Controller positionController = new PositionController();
+    private final VelocityController velocityController;
+    private final PositionController positionController;
     private double targetPosition = 0.0;
     private double minPosition = Double.NEGATIVE_INFINITY;
     private double maxPosition = Double.POSITIVE_INFINITY;
@@ -113,7 +112,14 @@ public class MotorEx implements Actuator {
      * shared freely.
      */
     public MotorEx(DcMotorEx motor, Limiter limiter, PowerCache cache,
-                   MotorConfig motorConfig, Controller velocityController) {
+                   MotorConfig motorConfig, VelocityController velocityController) {
+        this(motor, limiter, cache, motorConfig, velocityController, new PositionController());
+    }
+
+    /** Primary constructor with both of this motor's own controllers. */
+    public MotorEx(DcMotorEx motor, Limiter limiter, PowerCache cache,
+                   MotorConfig motorConfig, VelocityController velocityController,
+                   PositionController positionController) {
         // Fail here, where the wiring mistake is, not as an NPE in
         // update() loops later.
         this.motor = Objects.requireNonNull(motor, "motor");
@@ -121,6 +127,7 @@ public class MotorEx implements Actuator {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.motorConfig = Objects.requireNonNull(motorConfig, "motorConfig");
         this.velocityController = Objects.requireNonNull(velocityController, "velocityController");
+        this.positionController = Objects.requireNonNull(positionController, "positionController");
     }
 
     /** A motor with the given limiter/cache/config and a default (all-zero-gain) velocity controller. */
@@ -332,25 +339,11 @@ public class MotorEx implements Actuator {
         this.motorConfig = Objects.requireNonNull(config, "config");
     }
 
-    /**
-     * This motor's own velocity controller (a {@link VelocityController}
-     * unless replaced). Do not share it with another motor.
-     */
-    public Controller getVelocityController() {
+    /** This motor's own velocity controller; configure gains/gravity on it directly. */
+    @Override public VelocityController getVelocityController() {
         return velocityController;
     }
 
-    /**
-     * Replaces the velocity controller with any {@link Controller} — a
-     * {@link VelocityController}, a differently composed PIDF/feedforward,
-     * a piecewise controller, a lambda. It is evaluated as
-     * {@code evaluate(targetVelocity, measuredVelocity, dtSeconds)} and
-     * reset on entering VELOCITY. The {@link MotorConfig} still supplies
-     * {@code maxVelocity} and {@code ticksPerRev}.
-     */
-    public void setVelocityController(Controller controller) {
-        this.velocityController = Objects.requireNonNull(controller, "controller");
-    }
 
     // ------------------------- Position mode -------------------------
 
@@ -373,10 +366,15 @@ public class MotorEx implements Actuator {
 
     public boolean isPositionMode() { return mode == MotorMode.POSITION; }
 
-    @Override public Controller getPositionController() { return positionController; }
+    /** This motor's own position controller; configure gains/gravity on it directly. */
+    @Override public PositionController getPositionController() { return positionController; }
 
-    @Override public void setPositionController(Controller controller) {
-        this.positionController = Objects.requireNonNull(controller, "controller");
+    @Override public void setDirection(Direction direction) {
+        motor.setDirection(Objects.requireNonNull(direction, "direction").toMotor());
+    }
+
+    @Override public Direction getDirection() {
+        return Direction.fromMotor(motor.getDirection());
     }
 
     @Override public void setPositionLimits(double minTicks, double maxTicks) {

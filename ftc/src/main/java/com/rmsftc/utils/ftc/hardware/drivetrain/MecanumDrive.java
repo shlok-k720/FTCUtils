@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.rmsftc.utils.DriveVector;
 import com.rmsftc.utils.control.LimiterConfig;
 import com.rmsftc.utils.ftc.hardware.Actuator;
+import com.rmsftc.utils.ftc.hardware.Direction;
 import com.rmsftc.utils.ftc.hardware.MotorEx;
 
 import java.util.Objects;
@@ -192,15 +193,10 @@ public class MecanumDrive {
     }
 
     // ---- Fan-out to MotorEx wheels ----
-    /** Sets SDK direction on every wheel that is a {@link MotorEx}. */
-    public void setDirections(DcMotor.Direction fl, DcMotor.Direction fr,
-                              DcMotor.Direction bl, DcMotor.Direction br) {
-        DcMotor.Direction[] directions = {fl, fr, bl, br};
-        for (int i = 0; i < 4; i++) {
-            if (wheels[i] instanceof MotorEx) {
-                ((MotorEx) wheels[i]).getMotor().setDirection(directions[i]);
-            }
-        }
+    /** Sets direction on every wheel. */
+    public void setDirections(Direction fl, Direction fr, Direction bl, Direction br) {
+        Direction[] directions = {fl, fr, bl, br};
+        for (int i = 0; i < 4; i++) wheels[i].setDirection(directions[i]);
     }
 
     /** Sets zero-power behavior (BRAKE/FLOAT) on every MotorEx wheel. */

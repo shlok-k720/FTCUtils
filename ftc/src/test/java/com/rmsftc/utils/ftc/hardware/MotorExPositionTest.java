@@ -2,9 +2,7 @@ package com.rmsftc.utils.ftc.hardware;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.rmsftc.utils.control.PositionController;
 import com.rmsftc.utils.test.hardware.FakeDcMotorEx;
 
 import org.junit.jupiter.api.Test;
@@ -15,7 +13,7 @@ class MotorExPositionTest {
     void positionModeDrivesToTarget() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
         MotorEx motor = new MotorEx(fake);
-        motor.setPositionController(new PositionController(c -> c.p.set(0.002)));
+        motor.getPositionController().p.set(0.002);
         motor.setPosition(1000);
         assertTrue(motor.isPositionMode());
         assertEquals("POSITION", motor.getModeName());
@@ -32,14 +30,14 @@ class MotorExPositionTest {
     void positionLimitsClampTarget() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
         MotorEx motor = new MotorEx(fake);
-        motor.setPositionController(new PositionController(c -> c.p.set(0.01)));
+        motor.getPositionController().p.set(0.01);
         motor.setPositionLimits(-100, 100);
         motor.setPosition(10000);
         motor.update(0.02);
         // Error seen by controller is 100 ticks, not 10000: power = 1.0 capped by limiter,
         // and with p=0.001 it would be 0.1; verify via a gentler gain instead.
         MotorEx gentle = new MotorEx(new FakeDcMotorEx());
-        gentle.setPositionController(new PositionController(c -> c.p.set(0.001)));
+        gentle.getPositionController().p.set(0.001);
         gentle.setPositionLimits(-100, 100);
         gentle.setPosition(10000);
         gentle.update(0.02);
@@ -77,19 +75,26 @@ class MotorExPositionTest {
     @Test
     void gravityThroughActuator() {
         MotorEx lift = new MotorEx(new FakeDcMotorEx());
-        lift.setGravityConstant(0.12);
+        lift.getPositionController().setGravityConstant(0.12);
         lift.setPosition(0);
         lift.update(0.02);
         assertEquals(0.12, lift.getAppliedPower(), 1e-9);
 
         MotorEx arm = new MotorEx(new FakeDcMotorEx());
-        arm.setGravityArm(0.25, Math.PI * 2 / 560.0, 0.0);
+        arm.getPositionController().setGravityArm(0.25, Math.PI * 2 / 560.0, 0.0);
         arm.setPosition(0);
         arm.update(0.02);
         assertEquals(0.25, arm.getAppliedPower(), 1e-9);
 
-        MotorEx custom = new MotorEx(new FakeDcMotorEx());
-        custom.setPositionController((setpoint, input) -> 0.0);
-        assertThrows(UnsupportedOperationException.class, () -> custom.setGravityConstant(0.1));
+        // Velocity controller has the same gravity utility; setPower still direct.
+        MotorEx vel = new MotorEx(new FakeDcMotorEx());
+        vel.getVelocityController().setGravityConstant(0.12);
+        vel.setVelocity(0);
+        vel.update(0.02);
+        assertEquals(0.12, vel.getAppliedPower(), 1e-9);
+        vel.setPower(0.3);
+        assertEquals("POWER", vel.getModeName());
+        vel.update(0.02);
+        assertEquals(0.3, vel.getAppliedPower(), 1e-9);
     }
 }

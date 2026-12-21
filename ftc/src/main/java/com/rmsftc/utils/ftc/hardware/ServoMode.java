@@ -56,6 +56,23 @@ public interface ServoMode {
         @Override public String toString() { return "ServoMode.POSITION"; }
     };
 
+    /**
+     * Closed-loop velocity (continuous servo + position sensor):
+     * velocity controller at target vs measured velocity, output power.
+     * Entering resets the controller.
+     */
+    ServoMode VELOCITY = new ServoMode() {
+        @Override public double compute(ServoEx servo, double dtSeconds) {
+            return servo.getVelocityController()
+                    .evaluate(servo.getTargetVelocity(), servo.getVelocity(), dtSeconds);
+        }
+        @Override public String name() { return "VELOCITY"; }
+        @Override public void onEnter(ServoEx servo) {
+            servo.getVelocityController().reset();
+        }
+        @Override public String toString() { return "ServoMode.VELOCITY"; }
+    };
+
     static ServoMode of(String name, ServoMode mode) {
         java.util.Objects.requireNonNull(name, "name");
         java.util.Objects.requireNonNull(mode, "mode");

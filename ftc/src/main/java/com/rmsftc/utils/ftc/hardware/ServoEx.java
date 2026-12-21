@@ -2,10 +2,10 @@ package com.rmsftc.utils.ftc.hardware;
 
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.rmsftc.utils.control.Controller;
 import com.rmsftc.utils.control.Limiter;
 import com.rmsftc.utils.control.LimiterConfig;
 import com.rmsftc.utils.control.PositionController;
+import com.rmsftc.utils.control.VelocityController;
 import com.rmsftc.utils.control.PowerCache;
 
 import java.util.LinkedHashMap;
@@ -32,7 +32,7 @@ import java.util.function.DoubleSupplier;
  * // Continuous servo: power -1..1, closed-loop position with an encoder
  * ServoEx intake = new ServoEx(hardwareMap.get(CRServo.class, "intake"));
  * intake.setPositionSensor(() -&gt; encoder.getCurrentPosition());
- * intake.setPositionController(new PositionController(c -&gt; c.p.set(0.01)));
+ * intake.getPositionController().p.set(0.01);
  * intake.setPosition(500);   // encoder ticks
  * intake.update(dtSeconds);
  * </pre>
@@ -63,13 +63,20 @@ public class ServoEx implements Actuator {
     private double maxPosition = 1.0;
     private double minAngleDegrees = 0.0;
     private double maxAngleDegrees = 180.0;
-    private boolean reversed = false;
-    private Controller positionController = new PositionController();
+    private final PositionController positionController;
+    private final VelocityController velocityController = new VelocityController();
+    private double targetVelocity = 0.0;
     private DoubleSupplier positionSensor = null;
     private double lastMeasuredPosition = 0.0;
     private double lastMeasuredVelocity = 0.0;
 
     public ServoEx(Servo servo, Limiter limiter, PowerCache cache) {
+        this(servo, limiter, cache, new PositionController());
+    }
+
+    public ServoEx(Servo servo, Limiter limiter, PowerCache cache,
+                   PositionController positionController) {
+        this.positionController = Objects.requireNonNull(positionController, "positionController");
         this.servo = Objects.requireNonNull(servo, "servo");
         this.crServo = null;
         this.limiter = Objects.requireNonNull(limiter, "limiter");
@@ -78,6 +85,12 @@ public class ServoEx implements Actuator {
     }
 
     public ServoEx(CRServo crServo, Limiter limiter, PowerCache cache) {
+        this(crServo, limiter, cache, new PositionController());
+    }
+
+    public ServoEx(CRServo crServo, Limiter limiter, PowerCache cache,
+                   PositionController positionController) {
+        this.positionController = Objects.requireNonNull(positionController, "positionController");
         this.servo = null;
         this.crServo = Objects.requireNonNull(crServo, "crServo");
         this.limiter = Objects.requireNonNull(limiter, "limiter");
@@ -156,9 +169,16 @@ public class ServoEx implements Actuator {
         this.maxAngleDegrees = maxDegrees;
     }
 
-    public void setReversed(boolean reversed) { this.reversed = reversed; }
+    @Override public void setDirection(Direction direction) {
+        Objects.requireNonNull(direction, "direction");
+        if (isStandard()) servo.setDirection(direction.toServo());
+        else crServo.setDirection(direction.toMotor());
+    }
 
-    public boolean isReversed() { return reversed; }
+    @Override public Direction getDirection() {
+        return isStandard() ? Direction.fromServo(servo.getDirection())
+                : Direction.fromMotor(crServo.getDirection());
+    }
 
     /**
      * External position feedback (encoder ticks, potentiometer, ...).
@@ -177,7 +197,7 @@ public class ServoEx implements Actuator {
                     "standard servo has no power mode; use setPosition");
         }
         setMode(ServoMode.CONTINUOUS);
-        this.targetPower = reversed ? -power : power;
+        this.targetPower = power;
     }
 
     @Override public double getPower() {
@@ -188,14 +208,29 @@ public class ServoEx implements Actuator {
 
     @Override public double getAppliedPower() { return cache.getLastWritten(); }
 
-    /** Continuous: open-loop power. Standard: unsupported. */
-    @Override public void setVelocity(double velocity) { setPower(velocity); }
+    /**
+     * Continuous with a position sensor: closed-loop velocity through
+     * {@link #getVelocityController()} (sensor units/sec). Continuous
+     * without a sensor: open-loop power. Standard: unsupported.
+     * Direct {@link #setPower} always leaves velocity mode.
+     */
+    @Override public void setVelocity(double velocity) {
+        if (isContinuous() && positionSensor != null) {
+            this.targetVelocity = velocity;
+            setMode(ServoMode.VELOCITY);
+        } else {
+            this.targetVelocity = velocity;
+            setPower(velocity);
+        }
+    }
 
     @Override public double getVelocity() {
+        // With a sensor: measured sensor velocity. Without: open-loop power.
+        if (positionSensor != null) return lastMeasuredVelocity;
         return isContinuous() ? crServo.getPower() : lastMeasuredVelocity;
     }
 
-    @Override public double getTargetVelocity() { return targetPower; }
+    @Override public double getTargetVelocity() { return targetVelocity; }
 
     // ---- Actuator: position ----
     /**
@@ -245,11 +280,11 @@ public class ServoEx implements Actuator {
 
     @Override public double getTargetPosition() { return targetPosition; }
 
-    @Override public Controller getPositionController() { return positionController; }
+    /** This servo's own position controller; configure gains/gravity on it directly. */
+    @Override public PositionController getPositionController() { return positionController; }
 
-    @Override public void setPositionController(Controller controller) {
-        this.positionController = Objects.requireNonNull(controller, "controller");
-    }
+    /** This servo's own velocity controller; configure gains/gravity on it directly. */
+    @Override public VelocityController getVelocityController() { return velocityController; }
 
     @Override public void setPositionLimits(double min, double max) { setRange(min, max); }
 
@@ -274,7 +309,7 @@ public class ServoEx implements Actuator {
         double limited = limiter.limit(raw, dtSeconds);
         if (!cache.shouldWrite(limited)) return false;
         if (isStandard()) {
-            servo.setPosition(reversed ? 1.0 - limited : limited);
+            servo.setPosition(limited);
         } else {
             crServo.setPower(Math.max(-1.0, Math.min(1.0, limited)));
         }
@@ -286,7 +321,7 @@ public class ServoEx implements Actuator {
     public boolean flush() {
         double current = limiter.get();
         if (!Double.isFinite(current)) return false;
-        if (isStandard()) servo.setPosition(reversed ? 1.0 - current : current);
+        if (isStandard()) servo.setPosition(current);
         else crServo.setPower(Math.max(-1.0, Math.min(1.0, current)));
         cache.recordWritten(current);
         return true;
@@ -303,6 +338,7 @@ public class ServoEx implements Actuator {
     @Override public void stopNow() {
         targetPower = 0.0;
         positionController.reset();
+        velocityController.reset();
         if (isContinuous()) {
             setMode(ServoMode.CONTINUOUS);
             limiter.reset(0.0);
@@ -315,6 +351,7 @@ public class ServoEx implements Actuator {
         setMode(isContinuous() ? ServoMode.CONTINUOUS : ServoMode.STANDARD);
         targetPower = 0.0;
         positionController.reset();
+        velocityController.reset();
         limiter.reset(isStandard() ? targetPosition : 0.0);
         cache.invalidate();
     }

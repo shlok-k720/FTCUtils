@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Position control: `MotorMode.POSITION` + core `PositionController`
   (PIDF + kS + gravity `kG`: `GravityMode.CONSTANT` elevator /
   `COSINE` arm `kG*cos(angle)`, via `setGravityConstant`/`setGravityArm`
-  on the controller or any `Actuator`), `setPosition(ticks)`/`setPositionRevolutions`,
+  on the controller), `setPosition(ticks)`/`setPositionRevolutions`,
   `setPositionLimits`, `atTarget(tolerance)` on motors and servos.
   `MotorEx.getPosition()` now returns `double` ticks
   (`getCurrentPosition()` stays `int`); `resetEncoder()` added.
@@ -27,6 +27,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   odometry (`getOdometryPose`), current draw.
 - `SwerveDrive` + `SwerveModule`: drive+steer actuators, kinematics,
   field-centric, optimization, X-lock, velocity mode, deadband/shaping.
+- Own `Direction` (`FORWARD`/`REVERSE`, `sign()`/`opposite()`,
+  `toMotor()`/`toServo()` + `fromMotor`/`fromServo`) used by
+  `Actuator.setDirection`, `MotorEx`, `ServoEx` (replacing
+  `setReversed`), and `MecanumDrive.setDirections`.
+- `Controller` matches Pedro Pathing's simplified Controller
+  (Pedro-Pathing PR #211): `evaluate(error)` for error-only calls,
+  `evaluateWithVelocity(setpoint, input, velocity)` (derivative term
+  `-kD*velocity`; separate name because the 3-arg `evaluate` here is
+  dt), and `Controller.pvs(kP, kV, kS)` returning a
+  `VelocityController`. Compositions/piecewise forward velocity.
+- `VelocityController` gains the same gravity utility as
+  `PositionController` (`kG`, `setGravityConstant`/`setGravityArm`/
+  `clearGravity`/`gravityFeedforward`, copied by `copy()`); a
+  continuous `ServoEx` with a position sensor now also runs
+  closed-loop velocity (`ServoMode.VELOCITY`).
 
 ### Changed
 
@@ -39,9 +54,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MotorEx` constructors take `MotorConfig` and/or `VelocityController`
   (both optional); `getVelocityConfig()`/`setVelocityConfig(...)` are
   replaced by `getMotorConfig()`/`setMotorConfig(...)` (controller
-  untouched) plus the existing `getVelocityController()`/
-  `setVelocityController(...)`. Kotlin `toMotorEx(config, motorConfig,
+  untouched) plus the existing `getVelocityController()`.
+  Kotlin `toMotorEx(config, motorConfig,
   velocityController)`. `VelocityConfig` is removed.
+- Each actuator owns its two controllers, typed:
+  `getPositionController()` returns its `PositionController` and
+  `getVelocityController()` its `VelocityController` — configure
+  gains/gravity on them directly. The `Actuator` default
+  `setGravityConstant`/`setGravityArm` and the
+  `setPositionController`/`setVelocityController` setters are removed;
+  direct `setPower(...)` still works and leaves velocity/position mode.
 
 ## [0.2.1] - 2026-12-18
 

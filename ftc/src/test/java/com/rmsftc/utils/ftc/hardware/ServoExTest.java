@@ -65,7 +65,7 @@ class ServoExTest {
 
         AtomicReference<Double> encoder = new AtomicReference<>(0.0);
         servo.setPositionSensor(encoder::get);
-        servo.setPositionController(new PositionController(c -> c.p.set(0.01)));
+        servo.getPositionController().p.set(0.01);
         servo.setPosition(50);
         assertEquals("POSITION", servo.getModeName());
         servo.update(0.02);

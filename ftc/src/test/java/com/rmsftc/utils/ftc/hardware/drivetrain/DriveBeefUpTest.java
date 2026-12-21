@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
-import com.rmsftc.utils.control.VelocityController;
 import com.rmsftc.utils.ftc.hardware.Actuator;
+import com.rmsftc.utils.ftc.hardware.Direction;
 import com.rmsftc.utils.ftc.hardware.MotorEx;
 import com.rmsftc.utils.test.hardware.FakeDcMotorEx;
 
@@ -52,7 +52,7 @@ class DriveBeefUpTest {
     void velocityModeScalesWheelTargets() {
         MotorEx[] motors = {new MotorEx(fl), new MotorEx(fr), new MotorEx(bl), new MotorEx(br)};
         for (MotorEx m : motors) {
-            m.setVelocityController(new VelocityController(c -> c.kV.set(1.0 / 2800.0)));
+            m.getVelocityController().kV.set(1.0 / 2800.0);
         }
         MecanumDrive drive = new MecanumDrive(motors[0], motors[1], motors[2], motors[3]);
         drive.setVelocityMode(true, 2000);
@@ -66,9 +66,10 @@ class DriveBeefUpTest {
     @Test
     void fanOutDirectionZeroPowerEncodersCurrent() {
         MecanumDrive drive = mecanum();
-        drive.setDirections(DcMotor.Direction.REVERSE, DcMotor.Direction.FORWARD,
-                DcMotor.Direction.REVERSE, DcMotor.Direction.FORWARD);
+        drive.setDirections(Direction.REVERSE, Direction.FORWARD,
+                Direction.REVERSE, Direction.FORWARD);
         assertEquals(DcMotor.Direction.REVERSE, fl.getDirection());
+        assertEquals(Direction.REVERSE, drive.getFrontLeft().getDirection());
         assertEquals(DcMotor.Direction.FORWARD, fr.getDirection());
         drive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         assertEquals(DcMotor.ZeroPowerBehavior.BRAKE, bl.getZeroPowerBehavior());

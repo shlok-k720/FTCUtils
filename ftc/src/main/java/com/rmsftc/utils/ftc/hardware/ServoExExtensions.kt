@@ -26,18 +26,8 @@ fun CRServo.toServoEx(config: LimiterConfig = LimiterConfig()): ServoEx = ServoE
 fun CRServo.toServoEx(
     positionController: PositionController,
     sensor: () -> Double,
-): ServoEx = ServoEx(this).also {
-    it.setPositionController(positionController)
+): ServoEx = ServoEx(this, LimiterConfig().limiter(),
+    com.rmsftc.utils.control.PowerCache(), positionController).also {
     it.setPositionSensor(sensor)
 }
 
-/** Elevator gravity feedforward on this actuator's position controller. */
-fun Actuator.gravityConstant(kG: Double): Actuator = also { setGravityConstant(kG) }
-
-/** Arm gravity feedforward: `kG * cos(position * angleScale + angleOffset)`. */
-fun Actuator.gravityArm(kG: Double, angleScale: Double = 1.0, angleOffset: Double = 0.0): Actuator =
-    also { setGravityArm(kG, angleScale, angleOffset) }
-
-/** Arm gravity feedforward from an angle source (radians, 0 = horizontal). */
-fun Actuator.gravityArm(kG: Double, angleRadians: () -> Double): Actuator =
-    also { setGravityArm(kG, angleRadians) }

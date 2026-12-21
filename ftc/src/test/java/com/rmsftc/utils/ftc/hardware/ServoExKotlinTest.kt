@@ -28,14 +28,16 @@ class ServoExKotlinTest {
     }
 
     @Test
-    fun gravityExtensions() {
-        val lift: Actuator = FakeCRServo().toServoEx().gravityConstant(0.12)
-        lift.setPosition(0.0)
-        // Continuous servo closed-loop needs a sensor; gravity is on its controller.
-        val controller = lift.positionController as com.rmsftc.utils.control.PositionController
-        assertEquals(0.12, controller.gravityFeedforward(0.0), 1e-12)
-        val arm: Actuator = FakeCRServo().toServoEx().gravityArm(0.25) { 0.0 }
-        val armController = arm.positionController as com.rmsftc.utils.control.PositionController
-        assertEquals(0.25, armController.gravityFeedforward(123.0), 1e-12)
+    fun gravityOnOwnedControllers() {
+        val lift: Actuator = FakeCRServo().toServoEx()
+        lift.positionController.setGravityConstant(0.12)
+        assertEquals(0.12, lift.positionController.gravityFeedforward(0.0), 1e-12)
+        val arm: Actuator = FakeCRServo().toServoEx()
+        arm.positionController.setGravityArm(0.25) { 0.0 }
+        assertEquals(0.25, arm.positionController.gravityFeedforward(123.0), 1e-12)
+        arm.velocityController.setGravityConstant(0.1)
+        assertEquals(0.1, arm.velocityController.gravityFeedforward(), 1e-12)
+        arm.setDirection(Direction.REVERSE)
+        assertEquals(Direction.REVERSE, arm.direction)
     }
 }

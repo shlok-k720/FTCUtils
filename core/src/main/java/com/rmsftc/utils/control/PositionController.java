@@ -117,5 +117,9 @@ public class PositionController implements Controller {
         return delegate.evaluate(setpoint, input, dtSeconds);
     }
 
+    @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+        return delegate.evaluateWithVelocity(setpoint, input, velocity);
+    }
+
     @Override public void reset() { delegate.reset(); }
 }

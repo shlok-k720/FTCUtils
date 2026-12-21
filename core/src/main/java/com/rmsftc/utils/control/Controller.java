@@ -49,6 +49,27 @@ public interface Controller extends MathOperand<Controller> {
         return setpoint - input;
     }
 
+    /**
+     * Evaluates from the error alone, when there is no setpoint/input
+     * pair (Pedro Pathing's {@code calculate(error)}): the error is
+     * {@code setpoint - input}, so this is {@code evaluate(error, 0)}.
+     */
+    default double evaluate(double error) {
+        return evaluate(error, 0.0);
+    }
+
+    /**
+     * Evaluates with the measured input's velocity (Pedro Pathing's
+     * {@code calculate(target, error, velocity)}), so a derivative term
+     * can use {@code -kD * velocity} instead of differentiating the
+     * error itself. Separate from the dt overload — same arity,
+     * different meaning. Default ignores velocity; compositions and
+     * the derivative term forward/use it.
+     */
+    default double evaluateWithVelocity(double setpoint, double input, double velocity) {
+        return evaluate(setpoint, input);
+    }
+
     /** Clears any state (integral, previous error/setpoint). Stateless controllers ignore this. */
     default void reset() {}
 
@@ -149,6 +170,10 @@ public interface Controller extends MathOperand<Controller> {
                 return self.evaluate(setpoint, input, dtSeconds)
                         + other.evaluate(setpoint, input, dtSeconds);
             }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return self.evaluateWithVelocity(setpoint, input, velocity)
+                        + other.evaluateWithVelocity(setpoint, input, velocity);
+            }
             @Override public void reset() { self.reset(); other.reset(); }
         };
     }
@@ -163,6 +188,10 @@ public interface Controller extends MathOperand<Controller> {
             @Override public double evaluate(double setpoint, double input, double dtSeconds) {
                 return self.evaluate(setpoint, input, dtSeconds)
                         - other.evaluate(setpoint, input, dtSeconds);
+            }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return self.evaluateWithVelocity(setpoint, input, velocity)
+                        - other.evaluateWithVelocity(setpoint, input, velocity);
             }
             @Override public void reset() { self.reset(); other.reset(); }
         };
@@ -179,6 +208,10 @@ public interface Controller extends MathOperand<Controller> {
                 return self.evaluate(setpoint, input, dtSeconds)
                         * other.evaluate(setpoint, input, dtSeconds);
             }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return self.evaluateWithVelocity(setpoint, input, velocity)
+                        * other.evaluateWithVelocity(setpoint, input, velocity);
+            }
             @Override public void reset() { self.reset(); other.reset(); }
         };
     }
@@ -193,6 +226,10 @@ public interface Controller extends MathOperand<Controller> {
             @Override public double evaluate(double setpoint, double input, double dtSeconds) {
                 return self.evaluate(setpoint, input, dtSeconds)
                         / other.evaluate(setpoint, input, dtSeconds);
+            }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return self.evaluateWithVelocity(setpoint, input, velocity)
+                        / other.evaluateWithVelocity(setpoint, input, velocity);
             }
             @Override public void reset() { self.reset(); other.reset(); }
         };
@@ -209,6 +246,10 @@ public interface Controller extends MathOperand<Controller> {
                 return self.evaluate(setpoint, input, dtSeconds)
                         % other.evaluate(setpoint, input, dtSeconds);
             }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return self.evaluateWithVelocity(setpoint, input, velocity)
+                        % other.evaluateWithVelocity(setpoint, input, velocity);
+            }
             @Override public void reset() { self.reset(); other.reset(); }
         };
     }
@@ -221,6 +262,9 @@ public interface Controller extends MathOperand<Controller> {
             }
             @Override public double evaluate(double setpoint, double input, double dtSeconds) {
                 return -self.evaluate(setpoint, input, dtSeconds);
+            }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return -self.evaluateWithVelocity(setpoint, input, velocity);
             }
             @Override public void reset() { self.reset(); }
         };
@@ -235,6 +279,9 @@ public interface Controller extends MathOperand<Controller> {
             @Override public double evaluate(double setpoint, double input, double dtSeconds) {
                 return Math.abs(self.evaluate(setpoint, input, dtSeconds));
             }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return Math.abs(self.evaluateWithVelocity(setpoint, input, velocity));
+            }
             @Override public void reset() { self.reset(); }
         };
     }
@@ -247,6 +294,9 @@ public interface Controller extends MathOperand<Controller> {
             }
             @Override public double evaluate(double setpoint, double input, double dtSeconds) {
                 return scalar * self.evaluate(setpoint, input, dtSeconds);
+            }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                return scalar * self.evaluateWithVelocity(setpoint, input, velocity);
             }
             @Override public void reset() { self.reset(); }
         };
@@ -266,6 +316,13 @@ public interface Controller extends MathOperand<Controller> {
                 double sum = 0.0;
                 for (Controller controller : parts) {
                     sum += controller.evaluate(setpoint, input, dtSeconds);
+                }
+                return sum;
+            }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                double sum = 0.0;
+                for (Controller controller : parts) {
+                    sum += controller.evaluateWithVelocity(setpoint, input, velocity);
                 }
                 return sum;
             }
@@ -289,6 +346,13 @@ public interface Controller extends MathOperand<Controller> {
                 double product = 1.0;
                 for (Controller controller : parts) {
                     product *= controller.evaluate(setpoint, input, dtSeconds);
+                }
+                return product;
+            }
+            @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                double product = 1.0;
+                for (Controller controller : parts) {
+                    product *= controller.evaluateWithVelocity(setpoint, input, velocity);
                 }
                 return product;
             }
@@ -394,7 +458,7 @@ public interface Controller extends MathOperand<Controller> {
                 double error = setpoint - input;
                 findDt(setpoint, input);
 
-                if (dt < 1e-3 || firstUpdate) {
+                if (dt <= 1e-4 || firstUpdate) {
                     firstUpdate = false;
                     prevError = error;
                     return 0;
@@ -424,6 +488,12 @@ public interface Controller extends MathOperand<Controller> {
             }
 
             @Override
+            public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+                // d(error)/dt = -d(input)/dt for a fixed setpoint.
+                return -kD.getAsDouble() * velocity;
+            }
+
+            @Override
             public void reset() {
                 super.reset();
                 prevError = 0;
@@ -450,6 +520,20 @@ public interface Controller extends MathOperand<Controller> {
 
     static Controller pidf(double p, double i, double d, double f) {
         return pidf(() -> p, () -> i, () -> d, () -> f);
+    }
+
+    /**
+     * A velocity loop with gains {@code kP} (proportional), {@code kV}
+     * (velocity feedforward), {@code kS} (static friction) — Pedro
+     * Pathing's {@code pvs}. Returns this library's
+     * {@link VelocityController}, so gravity/copy/gain Vars come with it.
+     */
+    static VelocityController pvs(double kP, double kV, double kS) {
+        return new VelocityController(c -> {
+            c.p.set(kP);
+            c.kV.set(kV);
+            c.kS.set(kS);
+        });
     }
 
 

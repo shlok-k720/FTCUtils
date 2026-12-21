@@ -9,14 +9,14 @@ import java.util.Set;
 
 /**
  * Global registry for custom servo modes, mirroring {@link MotorModes}.
- * Built-ins {@code STANDARD}, {@code CONTINUOUS}, {@code POSITION} are
+ * Built-ins {@code STANDARD}, {@code CONTINUOUS}, {@code POSITION}, {@code VELOCITY} are
  * reserved. Stateful custom modes should register per servo
  * ({@link ServoEx#registerMode}); a global instance is shared.
  */
 public final class ServoModes {
     private static final Map<String, ServoMode> REGISTRY = new LinkedHashMap<>();
     private static final ServoMode[] BUILTINS =
-            {ServoMode.STANDARD, ServoMode.CONTINUOUS, ServoMode.POSITION};
+            {ServoMode.STANDARD, ServoMode.CONTINUOUS, ServoMode.POSITION, ServoMode.VELOCITY};
 
     private ServoModes() {}
 

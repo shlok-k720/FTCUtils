@@ -225,19 +225,19 @@ class MotorExVelocityTest {
     }
 
     @Test
-    void customControllerReplacesBuiltInLoop() {
+    void ownedVelocityControllerGainsDriveLoop() {
         FakeDcMotorEx fake = new FakeDcMotorEx();
-        MotorEx motor = new MotorEx(fake, shooterController());
-        // Any Controller works: here, proportional only, via the abstraction.
-        motor.setVelocityController(Controller.proportional(0.001));
+        MotorEx motor = new MotorEx(fake);
+        // Configure the motor's own controller directly: proportional only.
+        motor.getVelocityController().p.set(0.001);
         motor.setVelocity(500.0);
         assertTrue(motor.update(0.02));
         assertEquals(0.5, motor.getAppliedPower(), 1e-12);
-        // Replacing the controller restores the built-in loop.
-        motor.setVelocityController(shooterController());
-        motor.setVelocity(1400.0);
-        assertTrue(motor.update(0.02));
-        assertEquals(1.0, motor.getAppliedPower(), 0.0); // P+FF asks > 1, limiter saturates
+        // Direct power leaves velocity mode.
+        motor.setPower(0.25);
+        assertTrue(motor.isPowerMode());
+        motor.update(0.02);
+        assertEquals(0.25, motor.getAppliedPower(), 1e-12);
     }
 
     @Test
@@ -338,7 +338,6 @@ class MotorExVelocityTest {
         assertThrows(NullPointerException.class,
                 () -> new MotorEx(fake, new LimiterConfig(), null, null));
         assertThrows(NullPointerException.class, () -> motor.setMode((MotorMode) null));
-        assertThrows(NullPointerException.class, () -> motor.setVelocityController(null));
         assertThrows(NullPointerException.class, () -> motor.setMotorConfig(null));
     }
 }

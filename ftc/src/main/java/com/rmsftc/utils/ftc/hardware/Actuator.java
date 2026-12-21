@@ -1,9 +1,7 @@
 package com.rmsftc.utils.ftc.hardware;
 
-import com.rmsftc.utils.control.Controller;
 import com.rmsftc.utils.control.PositionController;
-
-import java.util.function.DoubleSupplier;
+import com.rmsftc.utils.control.VelocityController;
 
 /**
  * Anything that moves on command: a {@link MotorEx}, a {@link ServoEx},
@@ -74,32 +72,24 @@ public interface Actuator {
     /** Last position asked for via {@link #setPosition} (before limit clamping). */
     double getTargetPosition();
 
-    /** This actuator's own position controller. Do not share between actuators. */
-    Controller getPositionController();
+    /**
+     * This actuator's own position controller. Configure it directly —
+     * gains, gravity ({@code getPositionController().setGravityArm(...)}).
+     * Do not share between actuators.
+     */
+    PositionController getPositionController();
 
-    /** Replaces the position controller with any {@link Controller}. */
-    void setPositionController(Controller controller);
+    /**
+     * This actuator's own velocity controller. Configure it directly —
+     * gains, gravity ({@code getVelocityController().setGravityConstant(...)}).
+     * Do not share between actuators.
+     */
+    VelocityController getVelocityController();
 
-    /** Elevator gravity feedforward ({@code kG} constant) on the position controller. */
-    default void setGravityConstant(double kG) { positionControllerOrThrow().setGravityConstant(kG); }
+    /** Which way positive commands point. */
+    void setDirection(Direction direction);
 
-    /** Arm gravity feedforward {@code kG*cos(position*angleScale+angleOffset)}. */
-    default void setGravityArm(double kG, double angleScale, double angleOffset) {
-        positionControllerOrThrow().setGravityArm(kG, angleScale, angleOffset);
-    }
-
-    /** Arm gravity feedforward from an angle source (radians, 0 = horizontal). */
-    default void setGravityArm(double kG, DoubleSupplier angleRadians) {
-        positionControllerOrThrow().setGravityArm(kG, angleRadians);
-    }
-
-    default PositionController positionControllerOrThrow() {
-        if (getPositionController() instanceof PositionController) {
-            return (PositionController) getPositionController();
-        }
-        throw new UnsupportedOperationException(
-                "gravity needs a PositionController; set one with setPositionController");
-    }
+    Direction getDirection();
 
     /**
      * Clamps position targets to [{@code min}, {@code max}] (actuator

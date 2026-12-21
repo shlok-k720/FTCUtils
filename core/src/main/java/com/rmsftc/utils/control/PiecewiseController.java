@@ -39,6 +39,13 @@ public class PiecewiseController implements Controller {
         return controllers.floorEntry(absError).getValue().evaluate(setpoint, input, dtSeconds);
     }
     @Override
+    public double evaluateWithVelocity(double setpoint, double input, double velocity) {
+        double absError = Math.abs(setpoint - input);
+        return controllers.floorEntry(absError).getValue()
+                .evaluateWithVelocity(setpoint, input, velocity);
+    }
+
+    @Override
     public void reset() {
         controllers.values().forEach(Controller::reset);
     }
