@@ -18,7 +18,7 @@ package com.rmsftc.utils.ftc.hardware;
  */
 @FunctionalInterface
 public interface ServoMode {
-    /** Command is the target position (0..1) from {@link ServoEx#setPosition}. */
+    /** Command is the clamped target position (0..1) from {@link ServoEx#setPosition}. */
     ServoMode STANDARD = new ServoMode() {
         @Override public double compute(ServoEx servo, double dtSeconds) {
             return servo.getTargetPosition();
@@ -38,16 +38,18 @@ public interface ServoMode {
 
     /**
      * Closed-loop position: position controller evaluated at the
-     * (limit-clamped) target against measured position. On a continuous
-     * servo the output is power; on a standard servo with feedback it
-     * nudges the commanded position. Entering resets the controller.
+     * (limit-clamped) target against measured position, both in sensor
+     * units. On a continuous servo the output is power. On a standard
+     * servo the output is a correction in servo-fraction units added
+     * to the current commanded fraction (hardware position) — never
+     * sensor units plus power. Entering resets the controller.
      */
     ServoMode POSITION = new ServoMode() {
         @Override public double compute(ServoEx servo, double dtSeconds) {
-            double target = servo.clampPositionTarget(servo.getTargetPosition());
+            double target = servo.getTargetPosition();
             double out = servo.getPositionController()
                     .evaluate(target, servo.getPosition(), dtSeconds);
-            return servo.isContinuous() ? out : servo.getPosition() + out;
+            return servo.isContinuous() ? out : servo.hardwarePosition() + out;
         }
         @Override public String name() { return "POSITION"; }
         @Override public void onEnter(ServoEx servo) {

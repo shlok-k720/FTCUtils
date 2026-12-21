@@ -7,6 +7,9 @@ import com.rmsftc.utils.control.LimiterConfig;
 import com.rmsftc.utils.control.PositionController;
 import com.rmsftc.utils.control.VelocityController;
 import com.rmsftc.utils.control.PowerCache;
+import com.rmsftc.utils.math.units.NumericalValue;
+import com.rmsftc.utils.math.units.basic.PositionUnit;
+import com.rmsftc.utils.math.units.basic.VelocityUnit;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -38,16 +41,28 @@ import java.util.function.DoubleSupplier;
  * </pre>
  *
  * <p>Mode switches are clean like {@link MotorEx}: {@code setPosition}
- * enters STANDARD (or POSITION when a position sensor/controller loop
- * is wanted via {@link #setPositionClosedLoop}), {@code setPower} /
- * {@code setVelocity} enter CONTINUOUS. A standard servo has no power
- * mode — {@code setPower} on one throws; a continuous servo has no
- * built-in position — {@code setPosition} without a sensor throws.
- * Velocity on a continuous servo is open-loop power (no encoder loop
- * unless you add a custom mode).
+ * enters STANDARD on a standard servo (POSITION on a continuous one;
+ * {@link #setPositionClosedLoop} for closed-loop on a standard servo),
+ * {@code setPower} / {@code setVelocity} enter CONTINUOUS/VELOCITY on
+ * a continuous servo. A standard servo has no power or velocity mode —
+ * {@code setPower} and {@code setVelocity} on one both throw; a
+ * continuous servo has no built-in position — {@code setPosition}
+ * without a sensor throws. Velocity on a continuous servo is
+ * closed-loop with a position sensor, open-loop power without one.
  *
- * <p>One limiter/cache/position-controller per servo; do not share.
- * Not thread-safe: drive from the OpMode loop thread.
+ * <p><b>Units.</b> Standard servo: {@code double} position is the 0..1
+ * fraction ({@link PositionUnit#servoFraction(double)}); typed
+ * {@code setPosition(PositionUnit.DEGREE.of(90))} converts through
+ * {@link #setAngleRange} including its offset. Closed-loop POSITION
+ * (either kind) works in the sensor's units, declared with
+ * {@link #setPositionSensor(DoubleSupplier, PositionUnit)}; on a
+ * standard servo the position controller's output there is a
+ * correction in servo-fraction units added to the commanded fraction
+ * — tune its gains in fraction-per-sensor-unit, not power.
+ *
+ * <p>One limiter/cache/controller per servo; the controllers are
+ * claimed by this servo and a second claim throws ({@code copy()} for
+ * the same gains). Not thread-safe: drive from the OpMode loop thread.
  */
 public class ServoEx implements Actuator {
     private final Servo servo;       // null when continuous
@@ -59,14 +74,21 @@ public class ServoEx implements Actuator {
     private ServoMode mode;
     private double targetPower = 0.0;
     private double targetPosition = 0.0;
-    private double minPosition = 0.0;
-    private double maxPosition = 1.0;
+    // Standard-servo fraction range (STANDARD mode) and closed-loop
+    // position limits (POSITION/continuous, sensor units) are separate:
+    // a 0..1 fraction range must never clamp a sensor-unit target.
+    private double minRange = 0.0;
+    private double maxRange = 1.0;
+    private double minLimit = Double.NEGATIVE_INFINITY;
+    private double maxLimit = Double.POSITIVE_INFINITY;
     private double minAngleDegrees = 0.0;
     private double maxAngleDegrees = 180.0;
     private final PositionController positionController;
     private final VelocityController velocityController = new VelocityController();
     private double targetVelocity = 0.0;
     private DoubleSupplier positionSensor = null;
+    private PositionUnit sensorPositionUnit = PositionUnit.RAW;
+    private VelocityUnit sensorVelocityUnit = VelocityUnit.RAW_PER_SECOND;
     private double lastMeasuredPosition = 0.0;
     private double lastMeasuredVelocity = 0.0;
 
@@ -76,7 +98,9 @@ public class ServoEx implements Actuator {
 
     public ServoEx(Servo servo, Limiter limiter, PowerCache cache,
                    PositionController positionController) {
-        this.positionController = Objects.requireNonNull(positionController, "positionController");
+        this.positionController = Objects.requireNonNull(positionController, "positionController")
+                .claimOwnership(this);
+        this.velocityController.claimOwnership(this);
         this.servo = Objects.requireNonNull(servo, "servo");
         this.crServo = null;
         this.limiter = Objects.requireNonNull(limiter, "limiter");
@@ -90,14 +114,16 @@ public class ServoEx implements Actuator {
 
     public ServoEx(CRServo crServo, Limiter limiter, PowerCache cache,
                    PositionController positionController) {
-        this.positionController = Objects.requireNonNull(positionController, "positionController");
+        this.positionController = Objects.requireNonNull(positionController, "positionController")
+                .claimOwnership(this);
+        this.velocityController.claimOwnership(this);
         this.servo = null;
         this.crServo = Objects.requireNonNull(crServo, "crServo");
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.cache = Objects.requireNonNull(cache, "cache");
         this.mode = ServoMode.CONTINUOUS;
-        this.minPosition = Double.NEGATIVE_INFINITY;
-        this.maxPosition = Double.POSITIVE_INFINITY;
+        this.minRange = Double.NEGATIVE_INFINITY;
+        this.maxRange = Double.POSITIVE_INFINITY;
     }
 
     public ServoEx(Servo servo, LimiterConfig config) {
@@ -155,11 +181,25 @@ public class ServoEx implements Actuator {
     }
 
     // ---- Configuration ----
-    /** Usable position range (standard: within 0..1; also the position limits). */
+    /**
+     * Usable range. On a standard servo this is the 0..1 fraction
+     * range for STANDARD mode (validated — degrees or ticks here are
+     * a unit mix-up) and does not touch closed-loop position limits;
+     * on a continuous servo it sets the sensor-unit position limits.
+     */
     public void setRange(double min, double max) {
         if (!(min < max)) throw new IllegalArgumentException("min must be < max");
-        this.minPosition = min;
-        this.maxPosition = max;
+        if (isStandard()) {
+            if (min < 0.0 || max > 1.0) {
+                throw new IllegalArgumentException(
+                        "standard servo range is a 0..1 fraction, got [" + min + ", " + max + "]");
+            }
+            this.minRange = min;
+            this.maxRange = max;
+        } else {
+            this.minLimit = min;
+            this.maxLimit = max;
+        }
     }
 
     /** Angle range mapped onto position 0..1, for {@link #setPositionDegrees}. */
@@ -187,7 +227,26 @@ public class ServoEx implements Actuator {
      * units for {@code setPosition}/{@code getPosition} in POSITION mode.
      */
     public void setPositionSensor(DoubleSupplier sensor) {
+        setPositionSensor(sensor, PositionUnit.RAW);
+    }
+
+    /**
+     * As {@link #setPositionSensor(DoubleSupplier)}, declaring the
+     * sensor's position unit (e.g. {@code PositionUnit.ticks(560)} or
+     * {@code PositionUnit.DEGREE}) so typed position/velocity calls
+     * convert correctly. Velocity unit is the same unit per second.
+     */
+    public void setPositionSensor(DoubleSupplier sensor, PositionUnit unit) {
+        Objects.requireNonNull(unit, "unit");
+        setPositionSensor(sensor, unit, unit.perSecond());
+    }
+
+    /** As above, with an explicit velocity unit for the sensor. */
+    public void setPositionSensor(DoubleSupplier sensor, PositionUnit positionUnit,
+                                  VelocityUnit velocityUnit) {
         this.positionSensor = sensor;
+        this.sensorPositionUnit = Objects.requireNonNull(positionUnit, "positionUnit");
+        this.sensorVelocityUnit = Objects.requireNonNull(velocityUnit, "velocityUnit");
     }
 
     // ---- Actuator: power / velocity ----
@@ -211,17 +270,38 @@ public class ServoEx implements Actuator {
     /**
      * Continuous with a position sensor: closed-loop velocity through
      * {@link #getVelocityController()} (sensor units/sec). Continuous
-     * without a sensor: open-loop power. Standard: unsupported.
-     * Direct {@link #setPower} always leaves velocity mode.
+     * without a sensor: open-loop power (-1..1). Standard servo:
+     * throws {@link UnsupportedOperationException} — it has no
+     * velocity mode, exactly as {@link #setPower} throws; use
+     * {@link #setPosition}. Direct {@link #setPower} always leaves
+     * velocity mode.
      */
     @Override public void setVelocity(double velocity) {
-        if (isContinuous() && positionSensor != null) {
-            this.targetVelocity = velocity;
+        if (isStandard()) {
+            throw new UnsupportedOperationException(
+                    "standard servo has no velocity mode; use setPosition");
+        }
+        this.targetVelocity = velocity;
+        if (positionSensor != null) {
             setMode(ServoMode.VELOCITY);
         } else {
-            this.targetVelocity = velocity;
             setPower(velocity);
         }
+    }
+
+    @Override public void setVelocity(NumericalValue<VelocityUnit> velocity) {
+        Objects.requireNonNull(velocity, "velocity");
+        if (isStandard()) {
+            throw new UnsupportedOperationException(
+                    "standard servo has no velocity mode; use setPosition");
+        }
+        if (positionSensor == null && !VelocityUnit.POWER.equals(velocity.getUnit())) {
+            throw new UnsupportedOperationException(
+                    "continuous servo without a position sensor is commanded in power; "
+                            + "setVelocity(VelocityUnit.POWER.of(...)) or add a sensor "
+                            + "for closed-loop velocity in " + velocity.getUnit());
+        }
+        setVelocity(velocity.convertTo(getVelocityUnit()).getValue());
     }
 
     @Override public double getVelocity() {
@@ -260,13 +340,28 @@ public class ServoEx implements Actuator {
         setMode(ServoMode.POSITION);
     }
 
+    /** Standard servo only: go to an angle in the {@link #setAngleRange} mapping. */
     public void setPositionDegrees(double degrees) {
+        if (isContinuous()) {
+            throw new UnsupportedOperationException(
+                    "continuous servo has no angle range; use setPosition in sensor units");
+        }
         double fraction = (degrees - minAngleDegrees) / (maxAngleDegrees - minAngleDegrees);
         setPosition(fraction);
     }
 
+    /** Standard servo only: commanded angle from the hardware fraction. */
     public double getPositionDegrees() {
-        return minAngleDegrees + getPosition() * (maxAngleDegrees - minAngleDegrees);
+        if (isContinuous()) {
+            throw new UnsupportedOperationException(
+                    "continuous servo has no angle range; use getPosition in sensor units");
+        }
+        return minAngleDegrees + servo.getPosition() * (maxAngleDegrees - minAngleDegrees);
+    }
+
+    /** Hardware fraction 0..1 (standard servo), never sensor units. */
+    double hardwarePosition() {
+        return servo.getPosition();
     }
 
     @Override public double getPosition() {
@@ -278,7 +373,87 @@ public class ServoEx implements Actuator {
         return lastMeasuredPosition;
     }
 
-    @Override public double getTargetPosition() { return targetPosition; }
+    /** Clamped target (see {@link Actuator#getTargetPosition()}). */
+    @Override public double getTargetPosition() { return clampPositionTarget(targetPosition); }
+
+    /**
+     * Unit of the {@code double} position methods in the current mode:
+     * servo fraction (standard, STANDARD), otherwise the sensor unit.
+     */
+    @Override public PositionUnit getPositionUnit() {
+        if (isStandard() && mode != ServoMode.POSITION) {
+            return PositionUnit.servoFraction(
+                    Math.abs(maxAngleDegrees - minAngleDegrees) / 360.0);
+        }
+        return sensorPositionUnit;
+    }
+
+    @Override public VelocityUnit getVelocityUnit() {
+        if (positionSensor != null) return sensorVelocityUnit;
+        if (isContinuous()) return VelocityUnit.POWER;
+        return VelocityUnit.of("servoFraction/s",
+                360.0 / Math.abs(maxAngleDegrees - minAngleDegrees));
+    }
+
+    /**
+     * Typed position: standard servo converts through degrees (angle
+     * range offset included) into STANDARD mode; continuous converts
+     * into sensor units. For closed-loop on a standard servo use
+     * {@link #setPositionClosedLoop(NumericalValue)}.
+     */
+    @Override public void setPosition(NumericalValue<PositionUnit> position) {
+        Objects.requireNonNull(position, "position");
+        if (isStandard()) {
+            setPositionDegrees(position.convertTo(PositionUnit.DEGREE).getValue());
+        } else {
+            setPosition(position.convertTo(sensorPositionUnit).getValue());
+        }
+    }
+
+    /** Typed closed-loop position target, in any position unit. */
+    public void setPositionClosedLoop(NumericalValue<PositionUnit> position) {
+        Objects.requireNonNull(position, "position");
+        setPositionClosedLoop(position.convertTo(sensorPositionUnit).getValue());
+    }
+
+    @Override public NumericalValue<PositionUnit> getPositionValue() {
+        if (isStandard() && mode != ServoMode.POSITION) {
+            return PositionUnit.DEGREE.of(getPositionDegrees());
+        }
+        return sensorPositionUnit.of(getPosition());
+    }
+
+    @Override public NumericalValue<PositionUnit> getTargetPositionValue() {
+        if (isStandard() && mode != ServoMode.POSITION) {
+            return PositionUnit.DEGREE.of(minAngleDegrees
+                    + getTargetPosition() * (maxAngleDegrees - minAngleDegrees));
+        }
+        return sensorPositionUnit.of(getTargetPosition());
+    }
+
+    @Override public boolean atTarget(NumericalValue<PositionUnit> tolerance) {
+        Objects.requireNonNull(tolerance, "tolerance");
+        if (isStandard() && mode != ServoMode.POSITION) {
+            double degrees = Math.abs(tolerance.convertTo(PositionUnit.DEGREE).getValue());
+            return atTarget(degrees / Math.abs(maxAngleDegrees - minAngleDegrees));
+        }
+        return atTarget(Math.abs(tolerance.convertTo(sensorPositionUnit).getValue()));
+    }
+
+    @Override public void setPositionLimits(NumericalValue<PositionUnit> min,
+                                            NumericalValue<PositionUnit> max) {
+        Objects.requireNonNull(min, "min");
+        Objects.requireNonNull(max, "max");
+        if (isStandard() && mode != ServoMode.POSITION) {
+            double span = maxAngleDegrees - minAngleDegrees;
+            setPositionLimits(
+                    (min.convertTo(PositionUnit.DEGREE).getValue() - minAngleDegrees) / span,
+                    (max.convertTo(PositionUnit.DEGREE).getValue() - minAngleDegrees) / span);
+        } else {
+            setPositionLimits(min.convertTo(sensorPositionUnit).getValue(),
+                    max.convertTo(sensorPositionUnit).getValue());
+        }
+    }
 
     /** This servo's own position controller; configure gains/gravity on it directly. */
     @Override public PositionController getPositionController() { return positionController; }
@@ -286,14 +461,38 @@ public class ServoEx implements Actuator {
     /** This servo's own velocity controller; configure gains on it directly. */
     @Override public VelocityController getVelocityController() { return velocityController; }
 
-    @Override public void setPositionLimits(double min, double max) { setRange(min, max); }
+    /**
+     * Position limits in the current position units: standard servo in
+     * STANDARD mode sets the 0..1 fraction range; POSITION/continuous
+     * sets sensor-unit limits. The two are stored separately, so
+     * switching modes never reinterprets one as the other.
+     */
+    @Override public void setPositionLimits(double min, double max) {
+        if (!(min <= max)) throw new IllegalArgumentException("min must be <= max");
+        if (isStandard() && mode != ServoMode.POSITION) {
+            if (min < 0.0 || max > 1.0) {
+                throw new IllegalArgumentException(
+                        "standard servo limits are a 0..1 fraction, got [" + min + ", " + max + "]");
+            }
+            this.minRange = min;
+            this.maxRange = max;
+        } else {
+            this.minLimit = min;
+            this.maxLimit = max;
+        }
+    }
 
-    @Override public double getPositionLimitMin() { return minPosition; }
+    @Override public double getPositionLimitMin() {
+        return isStandard() && mode != ServoMode.POSITION ? minRange : minLimit;
+    }
 
-    @Override public double getPositionLimitMax() { return maxPosition; }
+    @Override public double getPositionLimitMax() {
+        return isStandard() && mode != ServoMode.POSITION ? maxRange : maxLimit;
+    }
 
     double clampPositionTarget(double position) {
-        return Math.max(minPosition, Math.min(maxPosition, position));
+        return Math.max(getPositionLimitMin(),
+                Math.min(getPositionLimitMax(), position));
     }
 
     // ---- Loop ----
@@ -305,7 +504,12 @@ public class ServoEx implements Actuator {
         lastMeasuredPosition = measured;
 
         double raw = mode.compute(this, dtSeconds);
-        if (isStandard()) raw = clampPositionTarget(raw);
+        // Hardware write is always a 0..1 fraction on a standard servo,
+        // whatever units the mode computed in (POSITION limits are
+        // sensor units and must not clamp the fraction).
+        if (isStandard() && Double.isFinite(raw)) {
+            raw = Math.max(0.0, Math.min(1.0, raw));
+        }
         double limited = limiter.limit(raw, dtSeconds);
         if (!cache.shouldWrite(limited)) return false;
         if (isStandard()) {
@@ -321,35 +525,63 @@ public class ServoEx implements Actuator {
     public boolean flush() {
         double current = limiter.get();
         if (!Double.isFinite(current)) return false;
-        if (isStandard()) servo.setPosition(current);
+        if (isStandard()) servo.setPosition(Math.max(0.0, Math.min(1.0, current)));
         else crServo.setPower(Math.max(-1.0, Math.min(1.0, current)));
         cache.recordWritten(current);
         return true;
     }
 
+    /**
+     * Like {@link MotorEx#stop()}: power/velocity targets zero, position
+     * target = current position, leave POSITION/VELOCITY. A standard
+     * servo holds its current commanded fraction in STANDARD mode
+     * (following updates ramp the limiter to it); a continuous servo
+     * ramps power to zero.
+     */
     @Override public void stop() {
-        if (isContinuous()) {
+        targetPower = 0.0;
+        targetVelocity = 0.0;
+        if (isStandard()) {
+            targetPosition = servo.getPosition();
+            setMode(ServoMode.STANDARD);
+        } else {
+            targetPosition = getPosition();
             setMode(ServoMode.CONTINUOUS);
-            targetPower = 0.0;
         }
-        // Standard servo: hold current position (nothing to ramp down).
     }
 
+    /**
+     * Like {@link MotorEx#stopNow()}: immediate write, controllers and
+     * limiter reset. Continuous: zero power now. Standard: re-write
+     * the current fraction now (hold — never snap to zero), leaving
+     * POSITION so the loop stops driving.
+     */
     @Override public void stopNow() {
         targetPower = 0.0;
+        targetVelocity = 0.0;
         positionController.reset();
         velocityController.reset();
         if (isContinuous()) {
+            targetPosition = getPosition();
             setMode(ServoMode.CONTINUOUS);
             limiter.reset(0.0);
             crServo.setPower(0.0);
             cache.recordWritten(0.0);
+        } else {
+            double hold = Math.max(0.0, Math.min(1.0, servo.getPosition()));
+            targetPosition = hold;
+            setMode(ServoMode.STANDARD);
+            limiter.reset(hold);
+            servo.setPosition(hold);
+            cache.recordWritten(hold);
         }
     }
 
     @Override public void reset() {
         setMode(isContinuous() ? ServoMode.CONTINUOUS : ServoMode.STANDARD);
         targetPower = 0.0;
+        targetVelocity = 0.0;
+        targetPosition = isStandard() ? servo.getPosition() : getPosition();
         positionController.reset();
         velocityController.reset();
         limiter.reset(isStandard() ? targetPosition : 0.0);

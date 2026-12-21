@@ -2,7 +2,9 @@ package com.rmsftc.utils.math.units;
 
 import com.rmsftc.utils.math.units.basic.AngleUnit;
 import com.rmsftc.utils.math.units.basic.DistanceUnit;
+import com.rmsftc.utils.math.units.basic.PositionUnit;
 import com.rmsftc.utils.math.units.basic.TimeUnit;
+import com.rmsftc.utils.math.units.basic.VelocityUnit;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -105,5 +107,34 @@ class UnitsTest {
         assertEquals(a.hashCode(), b.hashCode());
         assertNotEquals(a, c);
         assertEquals("3.5 METER", a.toString());
+    }
+
+    @Test
+    void positionUnitsConvertThroughRevolutions() {
+        assertEquals(140.0, PositionUnit.DEGREE.of(90)
+                .convertTo(PositionUnit.ticks(560)).getValue(), EPS);
+        assertEquals(0.25, PositionUnit.ticks(560).of(140)
+                .convertTo(PositionUnit.REVOLUTION).getValue(), EPS);
+        assertEquals(Math.PI / 2, PositionUnit.DEGREE.of(90)
+                .convertTo(PositionUnit.RADIAN).getValue(), EPS);
+        // 270-degree servo: half fraction = 135 degrees.
+        assertEquals(135.0, PositionUnit.servoFraction(0.75).of(0.5)
+                .convertTo(PositionUnit.DEGREE).getValue(), EPS);
+        assertEquals(PositionUnit.ticks(560), PositionUnit.ticks(560));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> PositionUnit.ticks(0));
+    }
+
+    @Test
+    void velocityUnitsConvertThroughRevPerSecond() {
+        assertEquals(28000.0, VelocityUnit.RPM.of(3000)
+                .convertTo(VelocityUnit.ticksPerSecond(560)).getValue(), 1e-6);
+        assertEquals(60.0, VelocityUnit.REVOLUTIONS_PER_SECOND.of(1)
+                .convertTo(VelocityUnit.RPM).getValue(), EPS);
+        assertEquals(360.0, VelocityUnit.RADIANS_PER_SECOND.of(2 * Math.PI)
+                .convertTo(VelocityUnit.DEGREES_PER_SECOND).getValue(), EPS);
+        // Position unit per second matches the velocity unit.
+        assertEquals(VelocityUnit.ticksPerSecond(560),
+                PositionUnit.ticks(560).perSecond());
     }
 }

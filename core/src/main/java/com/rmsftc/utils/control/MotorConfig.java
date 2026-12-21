@@ -18,8 +18,14 @@ import com.rmsftc.utils.config.vars.Var;
  *
  * <p>Defaults: {@code ticksPerRev} 0 meaning "read it from the motor
  * type", {@code maxVelocity} infinite (no clamp on the target velocity).
- * One config may be shared between motors of the same type; retuning a
- * value here retunes every motor using the config.
+ *
+ * <p><b>Shareable, unlike a controller.</b> One config may be shared
+ * between motors of the same type; retuning a value here retunes every
+ * motor using the config. That asymmetry is deliberate: a config is
+ * stateless facts, while a {@link VelocityController} /
+ * {@link PositionController} carries integral/derivative state and is
+ * claimed by one actuator (a second claim throws; {@code copy()} for
+ * another actuator with the same gains).
  *
  * <p>Note: the fields are assigned in {@link #defaults()}, not at
  * declaration — defaults() runs from the superclass constructor, before
@@ -47,6 +53,14 @@ public class MotorConfig extends Configuration<MotorConfig> {
     public void defaults() {
         ticksPerRev = new Var<>(0.0);
         maxVelocity = new Var<>(Double.POSITIVE_INFINITY);
+    }
+
+    /** An independent config with the same values (sharing is also fine; see above). */
+    public MotorConfig copy() {
+        return new MotorConfig(c -> {
+            c.ticksPerRev.set(ticksPerRev.get());
+            c.maxVelocity.set(maxVelocity.get());
+        });
     }
 
     /** {@code targetTicksPerSecond} clamped to {@link #maxVelocity} (no clamp if infinite/negative). */

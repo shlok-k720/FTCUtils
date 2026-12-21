@@ -39,10 +39,15 @@ public class PiecewiseController implements Controller {
         return controllers.floorEntry(absError).getValue().evaluate(setpoint, input, dtSeconds);
     }
     @Override
-    public double evaluateWithVelocity(double setpoint, double input, double velocity) {
-        double absError = Math.abs(setpoint - input);
-        return controllers.floorEntry(absError).getValue()
-                .evaluateWithVelocity(setpoint, input, velocity);
+    public double evaluate(double error) {
+        return controllers.floorEntry(Math.abs(error)).getValue().evaluate(error);
+    }
+
+    @Override
+    public double evaluateWithVelocity(double target, double error, double velocity) {
+        // Pedro form: second argument is the error, select on it directly.
+        return controllers.floorEntry(Math.abs(error)).getValue()
+                .evaluateWithVelocity(target, error, velocity);
     }
 
     @Override

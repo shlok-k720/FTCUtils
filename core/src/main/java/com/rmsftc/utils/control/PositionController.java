@@ -7,8 +7,8 @@ import java.util.Objects;
 import java.util.function.DoubleSupplier;
 
 /**
- * A position loop as its own {@link Controller}: PIDF gains ({@code p},
- * {@code i}, {@code d}, {@code f}) plus a static-friction term
+ * A position loop as its own {@link Controller}: PID gains ({@code p},
+ * {@code i}, {@code d}) plus a static-friction term
  * ({@code kS}, applied as {@code kS * sign(error)} to overcome static
  * friction near the target) plus a gravity feedforward ({@code kG}):
  * {@link GravityMode#CONSTANT} for an elevator (always {@code kG}), or
@@ -27,15 +27,22 @@ import java.util.function.DoubleSupplier;
  * double power = lift.evaluate(targetTicks, measuredTicks, dtSeconds);
  * </pre>
  *
+ * <p>There is deliberately no constant {@code f} term: a constant
+ * power is {@link #setGravityConstant(double)} (elevator hold), and a
+ * direction-dependent constant is {@code kS} — a third constant would
+ * only duplicate those two.
+ *
  * <p>One controller per actuator (stateful integral/derivative);
- * {@link #copy()} for the same gains with fresh state. Defaults are
- * all-zero gains: no power until tuned, start with {@code p}.
+ * {@link #copy()} for the same gains with fresh state. An actuator
+ * {@link #claimOwnership(Object) claims} its controller, so handing
+ * the same instance to a second actuator throws instead of silently
+ * sharing integral state. Defaults are all-zero gains: no power
+ * until tuned, start with {@code p}.
  */
 public class PositionController implements Controller {
     public final Var<Double> p = new Var<>(0.0);
     public final Var<Double> i = new Var<>(0.0);
     public final Var<Double> d = new Var<>(0.0);
-    public final Var<Double> f = new Var<>(0.0);
     /** Static-friction power, applied as {@code kS * sign(setpoint - input)}. */
     public final Var<Double> kS = new Var<>(0.0);
     /** Gravity feedforward power; how it applies is {@link #gravityMode}. */
@@ -53,13 +60,40 @@ public class PositionController implements Controller {
 
     public PositionController(Configurator<PositionController> configurator) {
         Objects.requireNonNull(configurator, "configurator").configure(this);
-        this.delegate = Controller.sum(pidf(),
-                (setpoint, input) -> kS.get() * Math.signum(setpoint - input),
-                (setpoint, input) -> gravityFeedforward(input));
+        Controller staticFriction = new Controller() {
+            @Override public double evaluate(double setpoint, double input) {
+                return kS.get() * Math.signum(setpoint - input);
+            }
+            @Override public double evaluate(double error) {
+                return kS.get() * Math.signum(error);
+            }
+            @Override public double evaluateWithVelocity(double target, double error,
+                                                         double velocity) {
+                return kS.get() * Math.signum(error);
+            }
+        };
+        Controller gravity = new Controller() {
+            @Override public double evaluate(double setpoint, double input) {
+                return gravityFeedforward(input);
+            }
+            @Override public double evaluate(double error) {
+                // No measured position known; constant gravity is exact,
+                // cosine gravity is evaluated at position 0. Prefer the
+                // (setpoint, input) form for an arm.
+                return gravityFeedforward(0.0);
+            }
+            @Override public double evaluateWithVelocity(double target, double error,
+                                                         double velocity) {
+                // Measured position = target - error.
+                return gravityFeedforward(target - error);
+            }
+        };
+        this.delegate = Controller.sum(pid(), staticFriction, gravity);
     }
 
-    public Controller pidf() {
-        return Controller.pidf(p::get, i::get, d::get, f::get);
+    /** The PID part alone, using these gains (read live). Fresh state each call. */
+    public Controller pid() {
+        return Controller.pid(p::get, i::get, d::get);
     }
 
     /** Elevator gravity: constant {@code kG} power holding against gravity. */
@@ -100,7 +134,7 @@ public class PositionController implements Controller {
     public PositionController copy() {
         PositionController copy = new PositionController(c -> {
             c.p.set(p.get()); c.i.set(i.get()); c.d.set(d.get());
-            c.f.set(f.get()); c.kS.set(kS.get()); c.kG.set(kG.get());
+            c.kS.set(kS.get()); c.kG.set(kG.get());
             c.gravityMode.set(gravityMode.get());
             c.gravityAngleScale.set(gravityAngleScale.get());
             c.gravityAngleOffset.set(gravityAngleOffset.get());
@@ -117,9 +151,37 @@ public class PositionController implements Controller {
         return delegate.evaluate(setpoint, input, dtSeconds);
     }
 
-    @Override public double evaluateWithVelocity(double setpoint, double input, double velocity) {
-        return delegate.evaluateWithVelocity(setpoint, input, velocity);
+    @Override public double evaluate(double error) {
+        return delegate.evaluate(error);
     }
+
+    @Override public double evaluateWithVelocity(double target, double error, double velocity) {
+        return delegate.evaluateWithVelocity(target, error, velocity);
+    }
+
+    private Object owner;
+
+    /**
+     * Claims this controller for {@code owner} (an actuator). Claiming
+     * again for the same owner is a no-op; claiming for a different
+     * owner throws — a stateful controller shared between actuators
+     * would mix their integral/derivative state. Use {@link #copy()}
+     * to give another actuator the same gains. (Unlike
+     * {@link MotorConfig}, which is shareable facts with no state.)
+     */
+    public PositionController claimOwnership(Object owner) {
+        Objects.requireNonNull(owner, "owner");
+        if (this.owner != null && this.owner != owner) {
+            throw new IllegalStateException(
+                    "PositionController already belongs to another actuator; "
+                            + "use copy() for a second actuator with the same gains");
+        }
+        this.owner = owner;
+        return this;
+    }
+
+    /** Whether an actuator has claimed this controller. */
+    public boolean isClaimed() { return owner != null; }
 
     @Override public void reset() { delegate.reset(); }
 }

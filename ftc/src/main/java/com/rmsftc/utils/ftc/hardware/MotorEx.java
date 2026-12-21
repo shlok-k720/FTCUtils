@@ -7,6 +7,8 @@ import com.rmsftc.utils.control.PowerCache;
 import com.rmsftc.utils.control.MotorConfig;
 import com.rmsftc.utils.control.PositionController;
 import com.rmsftc.utils.control.VelocityController;
+import com.rmsftc.utils.math.units.basic.PositionUnit;
+import com.rmsftc.utils.math.units.basic.VelocityUnit;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,7 +39,7 @@ import java.util.Objects;
  * <p>Velocity mode runs a closed loop on the encoder instead.
  * {@link #setVelocity(double)} takes ticks/sec ({@link #setVelocityRpm}
  * for RPM); each {@code update(dt)} evaluates the velocity
- * {@link Controller} — PIDF + SVA feedforward ({@code kS}/{@code kV}/
+ * {@link Controller} — PID + SVA feedforward ({@code kS}/{@code kV}/
  * {@code kA}) from its own {@link VelocityController}
  * ({@link #getVelocityController()}) — at the target against the measured
  * encoder velocity, and the resulting power still goes through the same
@@ -69,15 +71,22 @@ import java.util.Objects;
  * register globally ({@link MotorModes#register}) or per motor
  * ({@link #registerMode(String, MotorMode)}).
  *
- * <p><b>One limiter, cache, and velocity controller per motor.</b> All
- * three are stateful ("what was this motor last told, and how far may it
- * move this step"), so never share those instances between motors — the
- * second motor's writes would be suppressed or rate-limited against the
- * first motor's state. Sharing a {@link LimiterConfig} or
- * {@link MotorConfig} is fine and intended: each motor builds its own
- * limiter from the former, and retuning a config retunes every motor
- * using it. A {@link VelocityController} is stateful like the limiter:
- * give each motor its own ({@code velocity.copy()} for the same gains).
+ * <p><b>One limiter, cache, and controller per motor.</b> All are
+ * stateful ("what was this motor last told, and how far may it move
+ * this step"), so never share those instances between motors — the
+ * second motor's writes would be suppressed or rate-limited against
+ * the first motor's state. The controllers enforce this: this motor
+ * claims its {@link VelocityController} and {@link PositionController},
+ * and handing either to a second actuator throws (use {@code copy()}
+ * for the same gains). Sharing a {@link LimiterConfig} or
+ * {@link MotorConfig} is fine and intended — stateless facts: each
+ * motor builds its own limiter from the former, and retuning a config
+ * retunes every motor using it.
+ *
+ * <p><b>Units:</b> position is encoder ticks
+ * ({@link PositionUnit#ticks(double)}), velocity ticks/sec; the typed
+ * {@code Actuator} overloads convert degrees/revolutions/RPM/etc.
+ * through {@link #ticksPerRev()} and throw if that is unknown.
  *
  * <p><b>Not a {@code DcMotorEx}.</b> This is a wrapper, deliberately not a
  * subclass or implementation of the SDK interface: encoder reset, SDK
@@ -126,8 +135,10 @@ public class MotorEx implements Actuator {
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.cache = Objects.requireNonNull(cache, "cache");
         this.motorConfig = Objects.requireNonNull(motorConfig, "motorConfig");
-        this.velocityController = Objects.requireNonNull(velocityController, "velocityController");
-        this.positionController = Objects.requireNonNull(positionController, "positionController");
+        this.velocityController = Objects.requireNonNull(velocityController, "velocityController")
+                .claimOwnership(this);
+        this.positionController = Objects.requireNonNull(positionController, "positionController")
+                .claimOwnership(this);
     }
 
     /** A motor with the given limiter/cache/config and a default (all-zero-gain) velocity controller. */
@@ -362,7 +373,16 @@ public class MotorEx implements Actuator {
         setPosition(revolutions * ticksPerRev());
     }
 
-    @Override public double getTargetPosition() { return targetPosition; }
+    /** Clamped target ticks (see {@link Actuator#getTargetPosition()}). */
+    @Override public double getTargetPosition() { return clampPositionTarget(targetPosition); }
+
+    @Override public PositionUnit getPositionUnit() {
+        return PositionUnit.ticks(ticksPerRev());
+    }
+
+    @Override public VelocityUnit getVelocityUnit() {
+        return VelocityUnit.ticksPerSecond(ticksPerRev());
+    }
 
     public boolean isPositionMode() { return mode == MotorMode.POSITION; }
 
@@ -513,6 +533,7 @@ public class MotorEx implements Actuator {
         setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
+        targetPosition = getPosition();
         velocityController.reset();
         positionController.reset();
         limiter.reset(0.0);
@@ -530,6 +551,7 @@ public class MotorEx implements Actuator {
         setMode(MotorMode.POWER);
         targetPower = 0.0;
         targetVelocity = 0.0;
+        targetPosition = getPosition();
         velocityController.reset();
         positionController.reset();
         limiter.reset(0.0);

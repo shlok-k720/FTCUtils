@@ -5,6 +5,9 @@ import com.rmsftc.utils.test.hardware.FakeDcMotorEx
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import com.rmsftc.utils.control.MotorConfig
+import com.rmsftc.utils.math.units.basic.PositionUnit
+import com.rmsftc.utils.math.units.basic.VelocityUnit
 import org.junit.jupiter.api.Test
 
 /** Kotlin example: the [toMotorEx] extension, as robot Kotlin code would use it. */
@@ -24,5 +27,20 @@ class MotorExKotlinTest {
         assertFalse(plain.update(0.02))
         plain.stopNow()
         assertEquals(0.0, plain.appliedPower, 0.0)
+    }
+
+    @Test
+    fun typedUnitsAndClampedTarget() {
+        val config = MotorConfig { it.ticksPerRev.set(560.0) }
+        val motor = FakeDcMotorEx().toMotorEx(config)
+        motor.setPositionLimits(-100.0, 100.0)
+        motor.setPosition(PositionUnit.REVOLUTION.of(2.0))
+        assertEquals(100.0, motor.targetPosition, 0.0)
+        motor.setVelocity(VelocityUnit.RPM.of(300.0))
+        assertEquals(2800.0, motor.targetVelocity, 1e-9)
+        assertEquals(
+            300.0,
+            motor.targetVelocityValue.convertTo(VelocityUnit.RPM).value, 1e-9,
+        )
     }
 }

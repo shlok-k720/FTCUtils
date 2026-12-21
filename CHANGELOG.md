@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write cache and extensible `ServoMode`/`ServoModes`
   (STANDARD/CONTINUOUS/POSITION + custom). Kotlin `toServoEx()`.
 - Position control: `MotorMode.POSITION` + core `PositionController`
-  (PIDF + kS + gravity `kG`: `GravityMode.CONSTANT` elevator /
+  (PID + kS + gravity `kG`: `GravityMode.CONSTANT` elevator /
   `COSINE` arm `kG*cos(angle)`, via `setGravityConstant`/`setGravityArm`
   on the controller), `setPosition(ticks)`/`setPositionRevolutions`,
   `setPositionLimits`, `atTarget(tolerance)` on motors and servos.
@@ -32,11 +32,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Actuator.setDirection`, `MotorEx`, `ServoEx` (replacing
   `setReversed`), and `MecanumDrive.setDirections`.
 - `Controller` matches Pedro Pathing's simplified Controller
-  (Pedro-Pathing PR #211): `evaluate(error)` for error-only calls,
-  `evaluateWithVelocity(setpoint, input, velocity)` (derivative term
-  `-kD*velocity`; separate name because the 3-arg `evaluate` here is
-  dt), and `Controller.pvs(kP, kV, kS)` returning a
-  `VelocityController`. Compositions/piecewise forward velocity.
+  (Pedro-Pathing PR #211): `evaluate(error)` for error-only calls
+  (feedforward contributes `kS*sign(error)` only — no target for a
+  `kV` term), `evaluateWithVelocity(target, error, velocity)` —
+  Pedro's argument order, second arg is the error, not the measured
+  input (derivative term `-kD*velocity`; separate name because the
+  3-arg `evaluate` here is dt) — and `Controller.pvs(kP, kV, kS)`
+  (`kP*error + kV*target + kS*sign(target)`) returning a
+  `VelocityController`. Compositions/piecewise forward all forms.
+- Typed actuator units: core `PositionUnit`/`VelocityUnit`
+  (`NumericalUnit`s — ticks/degrees/radians/revolutions/servo 0..1
+  fraction; RPM/ticks-per-sec/rad-per-sec/power) with
+  `Actuator.setPosition(NumericalValue)` / `setVelocity(...)` /
+  `getPositionValue()` / `atTarget(NumericalValue)` / typed limits
+  converting into each actuator's own units
+  (`getPositionUnit()`/`getVelocityUnit()`). Meaningless conversions
+  throw: RPM into a sensorless continuous servo (power only), degrees
+  into a motor with unknown ticks-per-rev, velocity/power on a
+  standard servo. `ServoEx.setPositionSensor(sensor, unit)` declares
+  sensor units.
 - A continuous `ServoEx` with a position sensor now also runs
   closed-loop velocity (`ServoMode.VELOCITY`). Gravity (`kG`) lives
   on `PositionController` only, not `VelocityController`.
@@ -47,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holds only the motor facts `ticksPerRev` and `maxVelocity`
   (shareable between motors, `clampVelocity(...)` helper), and the
   velocity loop is the separate `VelocityController` — a `Controller`
-  holding the PIDF gains + SVA feedforward (`kS`/`kV`/`kA`) as live
+  holding the PID gains + SVA feedforward (`kS`/`kV`/`kA`) as live
   `Var`s, one per motor (`copy()` for the same gains with fresh state).
   `MotorEx` constructors take `MotorConfig` and/or `VelocityController`
   (both optional); `getVelocityConfig()`/`setVelocityConfig(...)` are
@@ -62,6 +76,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `setGravityConstant`/`setGravityArm` and the
   `setPositionController`/`setVelocityController` setters are removed;
   direct `setPower(...)` still works and leaves velocity/position mode.
+- No duplicate constant terms: `PositionController.f` and
+  `VelocityController.f` (and their `pidf()`, now `pid()`) are
+  removed — constant power is `kS` (direction-dependent) or, on
+  `PositionController`, gravity `kG` (`setGravityConstant`).
+  `VelocityController` has no `kG` either; gravity lives on
+  `PositionController` only.
+- `MotorConfig` shareable vs controllers not, enforced: an actuator
+  claims its position/velocity controllers
+  (`claimOwnership`/`isClaimed`); handing a claimed controller to a
+  second actuator throws `IllegalStateException` — `copy()` for the
+  same gains. `MotorConfig` (stateless facts) stays shareable and
+  gains `copy()`.
+- `getTargetPosition()` returns the limit-clamped target on
+  `MotorEx`/`ServoEx`, and `atTarget`/`getPositionError` measure
+  against it, so an out-of-range request can still be reached.
+
+### Fixed
+
+- Standard-servo closed-loop POSITION no longer adds sensor units to
+  controller output: the output is a correction in servo-fraction
+  units added to the commanded fraction, and the hardware write is
+  always clamped 0..1 (position limits are sensor units there).
+  `getPositionDegrees` reads the hardware fraction;
+  `setPositionDegrees`/`getPositionDegrees` throw on continuous
+  servos; standard `setRange` validates a 0..1 fraction.
+- `ServoEx.stop()`/`stopNow()` on a standard servo now match
+  `MotorEx`: leave POSITION, hold the current fraction
+  (`stopNow` re-writes it immediately, never snaps to zero), zero
+  power/velocity targets, reset controllers/limiter. `MotorEx`
+  `stopNow`/`reset` also record the current position as target.
+- Standard-servo `setVelocity` contradiction resolved: it throws
+  `UnsupportedOperationException` like `setPower` (docs previously
+  claimed open-loop power in places); the target is not stored.
 
 ## [0.2.1] - 2026-12-18
 

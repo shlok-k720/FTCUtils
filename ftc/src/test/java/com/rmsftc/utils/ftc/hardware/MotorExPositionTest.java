@@ -3,6 +3,9 @@ package com.rmsftc.utils.ftc.hardware;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.rmsftc.utils.control.MotorConfig;
+import com.rmsftc.utils.math.units.basic.PositionUnit;
+import com.rmsftc.utils.math.units.basic.VelocityUnit;
 import com.rmsftc.utils.test.hardware.FakeDcMotorEx;
 
 import org.junit.jupiter.api.Test;
@@ -94,5 +97,32 @@ class MotorExPositionTest {
         assertEquals("POWER", vel.getModeName());
         vel.update(0.02);
         assertEquals(0.3, vel.getAppliedPower(), 1e-9);
+    }
+
+    @Test
+    void clampedTargetTypedUnitsAndSharedConfig() {
+        MotorConfig config = new MotorConfig(c -> c.ticksPerRev.set(560.0));
+        MotorEx a = new MotorEx(new FakeDcMotorEx(), config);
+        MotorEx b = new MotorEx(new FakeDcMotorEx(), config); // config shareable
+        a.setPositionLimits(-100, 100);
+        a.setPosition(10000);
+        assertEquals(100.0, a.getTargetPosition(), 0.0);
+        assertEquals(100.0, a.getPositionError(), 0.0);
+        // Typed: 90 degrees = 140 ticks; 300 RPM = 2800 ticks/sec.
+        b.setPosition(PositionUnit.DEGREE.of(90));
+        assertEquals(140.0, b.getTargetPosition(), 1e-9);
+        assertEquals(90.0, b.getTargetPositionValue()
+                .convertTo(PositionUnit.DEGREE).getValue(), 1e-9);
+        b.setVelocity(VelocityUnit.RPM.of(300));
+        assertEquals(2800.0, b.getTargetVelocity(), 1e-9);
+        assertTrue(b.atTarget(PositionUnit.ticks(560).of(10000)));
+        // Controllers are not shareable, unlike the config.
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> new MotorEx(new FakeDcMotorEx(), a.getVelocityController()));
+        new MotorEx(new FakeDcMotorEx(), a.getVelocityController().copy());
+        // stopNow records current position as target, like stop().
+        a.stopNow();
+        assertEquals(a.getPosition(), a.getTargetPosition(), 0.0);
+        assertEquals("POWER", a.getModeName());
     }
 }

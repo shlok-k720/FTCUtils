@@ -35,7 +35,7 @@ fun DcMotorEx.toMotorEx(limiter: Limiter, cache: PowerCache = PowerCache()): Mot
  * Wraps this motor in a [MotorEx] ready for velocity control: its own
  * limiter built from [config], a default [PowerCache], [motorConfig]
  * (ticksPerRev/maxVelocity — share freely), and [velocityController]
- * (PIDF + SVA feedforward — this motor's own, never share it;
+ * (PID + SVA feedforward — this motor's own, claimed by it;
  * `velocity.copy()` for another motor with the same gains).
  *
  * ```kotlin

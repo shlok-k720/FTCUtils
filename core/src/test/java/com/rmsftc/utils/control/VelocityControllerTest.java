@@ -96,12 +96,27 @@ class VelocityControllerTest {
     }
 
     @Test
-    void pidfPlusFeedforwardParts() {
+    void pidPlusFeedforwardPartsNoDuplicateConstant() {
+        // No f term: kS is the only constant, and it vanishes at rest.
         VelocityController config = new VelocityController(c -> {
-            c.f.set(0.1);
+            c.p.set(0.001);
             c.kS.set(0.05);
         });
-        assertEquals(0.1, config.pidf().evaluate(1400.0, 0.0, 0.02), 1e-12);
+        assertEquals(1.4, config.pid().evaluate(1400.0, 0.0, 0.02), 1e-12);
         assertEquals(0.05, config.feedforward().evaluate(1400.0, 0.0, 0.02), 1e-12);
+        assertEquals(0.0, config.evaluate(0.0, 0.0, 0.02), 1e-12);
+    }
+
+    @Test
+    void ownershipClaimRejectsSecondOwnerCopyIsFree() {
+        VelocityController v = new VelocityController(c -> c.kV.set(0.001));
+        Object motorA = new Object();
+        v.claimOwnership(motorA);
+        v.claimOwnership(motorA); // same owner: no-op
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> v.claimOwnership(new Object()));
+        VelocityController copy = v.copy();
+        org.junit.jupiter.api.Assertions.assertFalse(copy.isClaimed());
+        copy.claimOwnership(new Object());
     }
 }
