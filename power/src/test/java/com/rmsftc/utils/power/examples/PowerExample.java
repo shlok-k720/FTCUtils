@@ -4,7 +4,10 @@ import com.rmsftc.utils.power.Allocation;
 import com.rmsftc.utils.power.BrownoutConfig;
 import com.rmsftc.utils.power.CurrentConsumer;
 import com.rmsftc.utils.power.CurrentPriority;
+import com.rmsftc.utils.power.caching.BulkReadCache;
 import com.rmsftc.utils.power.PowerSystem;
+import com.rmsftc.utils.power.caching.WriteChannel;
+import com.rmsftc.utils.power.caching.WriteKind;
 
 /**
  * Smallest useful power wiring, in Java. Compile-checked by the
@@ -54,13 +57,28 @@ public final class PowerExample {
 
         power.brownout().addListener(event ->
                 System.out.println(event.line()));
+
+        // Photon-style writes: queue all loop, flush once. In a real
+        // OpMode the writers are flMotor::setPower etc. and
+        // LynxBulkCache.install(hardwareMap, power) sets the hubs
+        // to manual bulk caching.
+        power.writes().register(WriteChannel.of(
+                "drive", WriteKind.MOTOR, "control", v -> drivePower = v));
+        power.writes().register(WriteChannel.builder(
+                        "claw", WriteKind.SERVO, "expansion",
+                        v -> servoPosition = v)
+                .tolerance(0.002).maxRefreshHz(50).build());
+        power.writes().setParallelizeServos(false); // servo power module
+        power.bulkReads().register("control", "encoder",
+                () -> encoderTicks);
     }
 
     /** Call every loop with the powers you want to write. */
     public String loop(double wantDrive, double wantShooter,
                        double wantIntake) {
-        // Voltage sample + brownout derate + due reads/writes +
-        // loop timing, in that order.
+        // One bulk snapshot for the whole loop, then voltage sample
+        // + brownout derate + due reads/writes + loop timing.
+        power.bulkReads().refresh();
         power.loop();
 
         power.profiler().measure("drive-math", () -> {
@@ -74,10 +92,14 @@ public final class PowerExample {
                 .request("leds", 0.5)
                 .allocate();
 
-        drivePower = allocation.applyToPower("drive", wantDrive);
         shooterPower = allocation.applyToPower("shooter", wantShooter);
         intakePower = allocation.applyToPower("intake", wantIntake);
-        // driveMotor.setPower(drivePower); etc.
+        // Queue instead of writing directly; unchanged/coalesced
+        // values never reach the bus.
+        power.writes().queue("drive",
+                allocation.applyToPower("drive", wantDrive));
+        power.writes().queue("claw", 0.5);
+        power.writes().flush();
 
         return power.summary();
     }

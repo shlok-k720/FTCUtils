@@ -1,6 +1,8 @@
 package com.rmsftc.utils.power;
 
 import com.rmsftc.utils.Clock;
+import com.rmsftc.utils.power.caching.BulkReadCache;
+import com.rmsftc.utils.power.caching.WriteCoalescer;
 
 import java.util.Objects;
 import java.util.function.DoubleSupplier;
@@ -8,7 +10,9 @@ import java.util.function.DoubleSupplier;
 /**
  * One object holding the robot's whole power picture: the
  * {@link BrownoutDetector}, the {@link CurrentBudget}, the
- * {@link LoopProfiler}, and the {@link HardwareScheduler}, wired
+ * {@link LoopProfiler}, the {@link HardwareScheduler}, the
+ * Photon-style {@link WriteCoalescer}, and the
+ * {@link BulkReadCache}, wired
  * together so a brownout automatically derates the current budget.
  *
  * <pre>
@@ -38,7 +42,7 @@ import java.util.function.DoubleSupplier;
  * <p>{@link #shared()} is the process-wide instance the dashboard
  * {@code PowerPage} / {@code LoopSchedulerPage} show by default;
  * construct your own for tests or an isolated subsystem and pass it
- * to the pages explicitly. All four parts share one clock (the
+ * to the pages explicitly. All parts share one clock (the
  * shared core {@code Clock} unless one is given).
  *
  * <p>Automatic derating can be turned off
@@ -53,6 +57,8 @@ public final class PowerSystem {
     private final CurrentBudget budget;
     private final LoopProfiler profiler;
     private final HardwareScheduler scheduler;
+    private final WriteCoalescer writes;
+    private final BulkReadCache bulkReads;
     private volatile DoubleSupplier voltageSupplier;
     private volatile boolean autoDerate = true;
 
@@ -76,16 +82,29 @@ public final class PowerSystem {
         this.budget = new CurrentBudget(budgetAmps, clock);
         this.profiler = new LoopProfiler(clock);
         this.scheduler = new HardwareScheduler(clock);
+        this.writes = new WriteCoalescer(clock);
+        this.bulkReads = new BulkReadCache(clock);
     }
 
     /** Assembles a system from existing parts. */
     public PowerSystem(BrownoutDetector brownout, CurrentBudget budget,
                        LoopProfiler profiler,
                        HardwareScheduler scheduler) {
+        this(brownout, budget, profiler, scheduler,
+                new WriteCoalescer(), new BulkReadCache());
+    }
+
+    /** Assembles a system from existing parts, writes and bulk reads included. */
+    public PowerSystem(BrownoutDetector brownout, CurrentBudget budget,
+                       LoopProfiler profiler,
+                       HardwareScheduler scheduler,
+                       WriteCoalescer writes, BulkReadCache bulkReads) {
         this.brownout = Objects.requireNonNull(brownout, "brownout");
         this.budget = Objects.requireNonNull(budget, "budget");
         this.profiler = Objects.requireNonNull(profiler, "profiler");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+        this.writes = Objects.requireNonNull(writes, "writes");
+        this.bulkReads = Objects.requireNonNull(bulkReads, "bulkReads");
     }
 
     /** The process-wide system the dashboard power pages show by default. */
@@ -119,6 +138,10 @@ public final class PowerSystem {
     public CurrentBudget budget() { return budget; }
     public LoopProfiler profiler() { return profiler; }
     public HardwareScheduler scheduler() { return scheduler; }
+    /** Photon-style coalesced motor/servo writes; flush once per loop. */
+    public WriteCoalescer writes() { return writes; }
+    /** Manual bulk-read snapshot; refresh once at the top of the loop. */
+    public BulkReadCache bulkReads() { return bulkReads; }
 
     /**
      * Where {@link #loop()} reads battery voltage from (e.g.
@@ -174,11 +197,13 @@ public final class PowerSystem {
     public String summary() {
         return brownout.summary() + " | " + budget.summary()
                 + " | " + profiler.summary()
-                + " | " + scheduler.summary();
+                + " | " + scheduler.summary()
+                + " | " + writes.summary()
+                + " | " + bulkReads.summary();
     }
 
     /**
-     * Resets all four parts (statistics, requests, schedules).
+     * Resets all parts (statistics, requests, schedules).
      * Registrations, caps, tuning, and the voltage supplier stay.
      */
     public void reset() {
@@ -189,5 +214,7 @@ public final class PowerSystem {
         }
         profiler.reset();
         scheduler.reset();
+        writes.reset();
+        bulkReads.reset();
     }
 }

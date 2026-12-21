@@ -1,6 +1,11 @@
 package com.rmsftc.utils.power
 
 import com.rmsftc.utils.Clock
+import com.rmsftc.utils.power.caching.BulkCacheMode
+import com.rmsftc.utils.power.caching.BulkReadCache
+import com.rmsftc.utils.power.caching.WriteChannel
+import com.rmsftc.utils.power.caching.WriteCoalescer
+import com.rmsftc.utils.power.caching.WriteKind
 
 /**
  * Kotlin surface for the power module: a builder DSL that reads
@@ -79,6 +84,22 @@ class PowerSystemBuilder {
             system.scheduler().setMaxTasksPerLoop(maxTasksPerLoop)
             system.scheduler().setTimeBudgetMillis(timeBudgetMillis)
             HardwareSchedulerBuilder(system.scheduler()).block()
+        }
+    }
+
+    /** Photon-style coalesced writes; see [WriteCoalescer]. */
+    fun writes(block: WriteCoalescerBuilder.() -> Unit) {
+        deferred += { WriteCoalescerBuilder(it.writes()).block() }
+    }
+
+    /** Manual bulk-read snapshot; see [BulkReadCache]. */
+    fun bulkReads(
+        mode: BulkCacheMode = BulkCacheMode.MANUAL,
+        block: BulkReadCache.() -> Unit = {},
+    ) {
+        deferred += {
+            it.bulkReads().setMode(mode)
+            it.bulkReads().block()
         }
     }
 
@@ -235,3 +256,64 @@ fun BrownoutDetector.onTransition(
     addListener(listener)
     return this
 }
+
+/** Builder for [WriteCoalescer] channels, Photon-style. */
+class WriteCoalescerBuilder(private val writes: WriteCoalescer) {
+
+    fun motor(
+        name: String,
+        hub: String = WriteChannel.DEFAULT_HUB,
+        tolerance: Double = WriteChannel.DEFAULT_TOLERANCE,
+        maxRefreshHz: Double = 0.0,
+        writer: (Double) -> Unit,
+    ) = channel(name, WriteKind.MOTOR, hub, tolerance, maxRefreshHz, writer)
+
+    fun servo(
+        name: String,
+        hub: String = WriteChannel.DEFAULT_HUB,
+        tolerance: Double = WriteChannel.DEFAULT_TOLERANCE,
+        maxRefreshHz: Double = 0.0,
+        writer: (Double) -> Unit,
+    ) = channel(name, WriteKind.SERVO, hub, tolerance, maxRefreshHz, writer)
+
+    fun crServo(
+        name: String,
+        hub: String = WriteChannel.DEFAULT_HUB,
+        tolerance: Double = WriteChannel.DEFAULT_TOLERANCE,
+        maxRefreshHz: Double = 0.0,
+        writer: (Double) -> Unit,
+    ) = channel(name, WriteKind.CR_SERVO, hub, tolerance, maxRefreshHz, writer)
+
+    fun channel(
+        name: String,
+        kind: WriteKind,
+        hub: String = WriteChannel.DEFAULT_HUB,
+        tolerance: Double = WriteChannel.DEFAULT_TOLERANCE,
+        maxRefreshHz: Double = 0.0,
+        writer: (Double) -> Unit,
+    ) {
+        writes.register(
+            WriteChannel.builder(name, kind, hub, writer)
+                .tolerance(tolerance)
+                .maxRefreshHz(maxRefreshHz)
+                .build(),
+        )
+    }
+
+    /** Photon's switches: parallelize across hubs, per kind. */
+    fun parallelize(motors: Boolean = true, servos: Boolean = true) {
+        writes.setParallelizeMotors(motors)
+        writes.setParallelizeServos(servos)
+    }
+}
+
+/** Queue a value; see [WriteCoalescer.queue]. */
+fun WriteCoalescer.set(name: String, value: Double): Boolean =
+    queue(name, value)
+
+/** Register a cached bulk read with a trailing lambda. */
+fun <T> BulkReadCache.read(
+    hub: String,
+    name: String,
+    supplier: () -> T,
+): BulkReadCache.CachedValue<T> = register(hub, name, supplier)

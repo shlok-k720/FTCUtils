@@ -5,7 +5,12 @@
  * ({@link com.rmsftc.utils.power.CurrentBudget}), a loop-time
  * profiler ({@link com.rmsftc.utils.power.LoopProfiler}), and a
  * hardware scheduler that staggers reads and writes across loops
- * ({@link com.rmsftc.utils.power.HardwareScheduler}), tied together
+ * ({@link com.rmsftc.utils.power.HardwareScheduler}), Photon-style
+ * write coalescing with cache tolerance, refresh caps, and
+ * per-kind parallel-across-hubs flushing
+ * ({@link com.rmsftc.utils.power.caching.WriteCoalescer}), and manual
+ * bulk-read snapshots ({@link com.rmsftc.utils.power.caching.BulkReadCache}),
+ * tied together
  * by {@link com.rmsftc.utils.power.PowerSystem} — a brownout
  * automatically derates the current budget.
  *

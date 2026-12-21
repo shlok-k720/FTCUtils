@@ -91,3 +91,33 @@ class PowerKotlinTest {
         assertEquals(BrownoutState.CRITICAL, events[0].toState)
     }
 }
+
+class PhotonStyleKotlinTest {
+    @org.junit.jupiter.api.Test
+    fun writesAndBulkReadsDsl() {
+        val written = mutableListOf<Double>()
+        var encoder = 42
+        val power = powerSystem {
+            writes {
+                motor("fl", hub = "control") { written += it }
+                servo("claw", hub = "expansion", tolerance = 0.002,
+                    maxRefreshHz = 50.0) { written += it }
+                parallelize(motors = true, servos = false)
+            }
+            bulkReads {
+                registerHub("control") { }
+                read("control", "flTicks") { encoder }
+            }
+        }
+        power.bulkReads().refresh()
+        org.junit.jupiter.api.Assertions.assertEquals(
+            42, power.bulkReads().get<Int>("flTicks").get())
+        power.writes().set("fl", 0.5)
+        power.writes().set("claw", 0.25)
+        power.writes().flush()
+        org.junit.jupiter.api.Assertions.assertEquals(
+            listOf(0.5, 0.25), written)
+        org.junit.jupiter.api.Assertions.assertFalse(
+            power.writes().isParallelizeServos)
+    }
+}

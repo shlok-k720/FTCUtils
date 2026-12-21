@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Photon-style write coalescing and bulk-read caching in `:power`
+  (researched against PhotonCore / SolversLib `photon`):
+  `WriteCoalescer` (`com.rmsftc.utils.power.caching`) queues motor/servo values and flushes once per
+  loop — latest-wins coalescing, per-channel cache tolerance
+  (exact zero always writes for motors/CR servos, non-finite never
+  writes), refresh-rate caps that defer rather than drop, and
+  `setParallelizeMotors`/`setParallelizeServos` switches mirroring
+  Photon's (disable servos with a REV Servo Hub / Servo Power
+  Module) driving `flushParallel(executor)`, which flushes
+  different hubs concurrently while same-hub writes stay ordered.
+  `FlushResult`/channel stats count suppressed writes and estimate
+  bus time saved. `BulkReadCache` snapshots registered sensor
+  reads on `refresh()` (manual default, auto-when-stale optional)
+  with hub clear hooks; `ftc` `LynxBulkCache.install(...)` sets
+  every Lynx hub to `BulkCachingMode.MANUAL` and wires
+  `clearBulkCache()` in. `PowerSystem.writes()`/`bulkReads()`,
+  Kotlin DSL (`writes { motor(...) servo(...) parallelize(...) }`,
+  `bulkReads { ... }`). Deliberately not borrowed: Photon's
+  acknowledgement-skipping Lynx writes, which need SDK internals
+  and USB hub-to-hub cabling instead of RS485.
+
 - Pose estimation (sensor fusion): core `estimation` package fuses
   continuous odometry (Pinpoint-style) with intermittent absolute
   vision fixes (AprilTag/Limelight), WPILib-style. `PoseEstimator`
