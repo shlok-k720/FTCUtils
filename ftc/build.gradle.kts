@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.jnanoid)
 
     testImplementation(libs.junit.jupiter)
+    // FusedLocalizer tests implement Pedro's Localizer directly.
+    testImplementation(libs.pedropathing.core)
     testImplementation(libs.bundles.ftc)
     // Fake hardware for unit tests. Test-only: never implementation/api.
     testImplementation(project(":test-utils"))

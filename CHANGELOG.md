@@ -4,6 +4,36 @@ All notable changes to this project are documented here, in Keep a Changelog for
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Pose estimation (sensor fusion): core `estimation` package fuses
+  continuous odometry (Pinpoint-style) with intermittent absolute
+  vision fixes (AprilTag/Limelight), WPILib-style. `PoseEstimator`
+  interface + `KalmanPoseEstimator` (diagonal Kalman filter, per-axis
+  std devs via `PoseStdDevs`), timestamped history buffer so a delayed
+  fix is applied at capture time and odometry is replayed forward,
+  innovation gating that rejects outlier fixes (`VisionResult` says
+  what happened to each fix), a per-update correction clamp so one fix
+  can never jump the pose unboundedly, `setEnabled(false)` pure
+  odometry passthrough fallback, and hard resets (`resetPose` /
+  `resetToVision`) that bypass gate and clamp. `VisionMeasurement`
+  carries pose + capture timestamp + optional per-fix std devs +
+  typed `VisionSource`; NaN axis = not measured. Stats
+  (`PoseEstimatorStats`) count outcomes and expose the last
+  innovation/gate distance for tuning. Kotlin DSL
+  (`kalmanPoseEstimator(initial) { ... }`, `estimator += measurement`,
+  `estimator.estimatedPose`). All poses share one field frame (Pedro
+  inches from the corner, heading radians CCW from +x; heading
+  differences wrap to [-pi, pi)).
+- `ftc` `FusedLocalizer`: a Pedro Pathing `Localizer` wrapping any
+  odometry localizer (Pinpoint, dead wheels) and reporting the fused
+  pose, so the follower drives on it with no other changes;
+  `setFusionEnabled(false)` is the passthrough fallback, `setPose` a
+  hard reset of both. Kotlin `localizer.fused { ... }`. Pedro stays
+  `compileOnly` in both modules, as with the geometry family.
+
 ## [0.3.1] - 2026-12-21
 
 ### Added
