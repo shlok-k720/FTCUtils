@@ -99,7 +99,7 @@ would bloat the APK and risk a fake being wired up as real hardware.
 
 ```kotlin
 dependencies {
-    testImplementation("com.github.shlok-k720.FTCUtils:test-utils:v0.4.0")
+    testImplementation("com.github.shlok-k720.FTCUtils:test-utils:v0.3.1")
 }
 ```
 
