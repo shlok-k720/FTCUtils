@@ -82,6 +82,12 @@ public final class BulkReadCache {
             }
         }
 
+        /** Snapshot value, or {@code fallback} when there is none yet. */
+        public T getOr(T fallback) {
+            T current = get();
+            return current != null ? current : fallback;
+        }
+
         public boolean hasValue() {
             synchronized (owner) { return hasValue; }
         }
@@ -142,6 +148,11 @@ public final class BulkReadCache {
         }
         hubHooks.put(hub, clearAction);
         return this;
+    }
+
+    /** Short alias for {@link #registerHub}. */
+    public BulkReadCache hub(String hub, Runnable clearAction) {
+        return registerHub(hub, clearAction);
     }
 
     /** Registers one cached read on a hub (hook optional). */

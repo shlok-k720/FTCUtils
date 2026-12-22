@@ -25,18 +25,23 @@
  * type lives there and {@code ftc} already depends on this module —
  * depending back would be a cycle.
  *
- * <p>Typical loop:
+ * <p>Typical wiring and loop (the parts stay accessible for
+ * anything the facade does not cover):
  * <pre>
- * PowerSystem power = PowerSystem.shared();
- * power.setVoltageSupplier(() -&gt; voltage.getVoltage());
- * power.budget().register(CurrentConsumer.of("drive", CurrentPriority.HIGH, 12));
- * power.scheduler().read("encoders", 1, () -&gt; readEncoders());
- * power.scheduler().write("servos", 2, () -&gt; writeServos());
+ * PowerSystem power = PowerSystem.builder()
+ *         .voltageSupplier(() -&gt; voltage.getVoltage())
+ *         .consumer("drive", CurrentPriority.HIGH, 12)
+ *         .read("encoders", () -&gt; readEncoders())
+ *         .write("servos", 2, () -&gt; writeServos())
+ *         .motor("drive", drive::setPower)
+ *         .build();
  *
- * // every loop:
- * power.loop();                       // brownout + derate + scheduler + loop timing
- * Allocation a = power.budget().request("drive", driveAmps).allocate();
- * drive.setPower(power * a.scaleFor("drive"));
+ * // every loop: bulk snapshot + brownout/derate + due tasks,
+ * // then the body, then queued writes flush
+ * power.runLoop(() -&gt; {
+ *     power.request("drive", driveAmps).allocate();
+ *     power.queueScaled("drive", drivePower);
+ * });
  * telemetry.addLine(power.summary());
  * </pre>
  */

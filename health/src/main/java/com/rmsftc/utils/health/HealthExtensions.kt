@@ -20,7 +20,7 @@ import com.rmsftc.utils.Clock
  *     }
  *     monitors {
  *         batteryVoltage { voltage.voltage }
- *         loopTime("loop", warnMillis = 25.0, failMillis = 50.0)
+ *         loopTime()
  *         stale("camera-frame", warnAgeSeconds = 0.25, failAgeSeconds = 1.0) {
  *             camera.lastFrameNanos
  *         }
@@ -41,6 +41,21 @@ fun healthSystem(
     HealthSystemBuilder(system).block()
     return system
 }
+
+/** Adds checks/monitors/faults to an existing system; returns it for chaining. */
+fun HealthSystem.configure(block: HealthSystemBuilder.() -> Unit): HealthSystem {
+    HealthSystemBuilder(this).block()
+    return this
+}
+
+/**
+ * Configures the process-wide [HealthSystem.shared] — the one the
+ * dashboard Health page shows by default — and returns it. Call it
+ * once per process: registering the same check/monitor name twice
+ * throws, so a second wiring must [HealthSystem.resetShared] first.
+ */
+fun sharedHealthSystem(block: HealthSystemBuilder.() -> Unit): HealthSystem =
+    HealthSystem.shared().configure(block)
 
 class HealthSystemBuilder(private val system: HealthSystem) {
 
@@ -102,8 +117,8 @@ class PreflightBuilder(private val preflight: Preflight) {
     /** Battery voltage check; warn below 12 V, fail below 11 V by default. */
     fun batteryVoltage(
         name: String = "battery",
-        warnBelow: Double = 12.0,
-        failBelow: Double = 11.0,
+        warnBelow: Double = HealthChecks.DEFAULT_BATTERY_WARN_VOLTS,
+        failBelow: Double = HealthChecks.DEFAULT_BATTERY_FAIL_VOLTS,
         voltage: () -> Double,
     ) {
         preflight.add(HealthChecks.batteryVoltage(name, { voltage() }, warnBelow, failBelow))
@@ -139,6 +154,29 @@ class PreflightBuilder(private val preflight: Preflight) {
     ) {
         preflight.add(HealthChecks.inRange(name, { value() }, min, max, warnMargin, unit))
     }
+
+    /** Optional boolean check: failure warns, never benches the robot. */
+    fun optionalBooleanCheck(
+        name: String,
+        failMessage: String = "failed",
+        condition: () -> Boolean,
+    ) {
+        preflight.add(HealthChecks.optionalBooleanCheck(name, { condition() }, failMessage))
+    }
+
+    /** Passes when the supplier returns non-null (device found, config loaded). */
+    fun notNull(
+        name: String,
+        failMessage: String = "missing",
+        supplier: () -> Any?,
+    ) {
+        preflight.add(HealthChecks.notNull(name, { supplier() }, failMessage))
+    }
+
+    /** Passes when the supplied text equals [expected] (alliance, start pose). */
+    fun valueEquals(name: String, expected: String, supplier: () -> String?) {
+        preflight.add(HealthChecks.valueEquals(name, { supplier() }, expected))
+    }
 }
 
 class MonitorBuilder(private val monitors: MonitorRegistry) {
@@ -150,8 +188,8 @@ class MonitorBuilder(private val monitors: MonitorRegistry) {
     /** Battery voltage monitor; warn below 12 V, fail below 11 V by default. */
     fun batteryVoltage(
         name: String = "battery",
-        warnBelow: Double = 12.0,
-        failBelow: Double = 11.0,
+        warnBelow: Double = HealthChecks.DEFAULT_BATTERY_WARN_VOLTS,
+        failBelow: Double = HealthChecks.DEFAULT_BATTERY_FAIL_VOLTS,
         voltage: () -> Double,
     ) {
         monitors.add(Monitors.batteryVoltage(name, { voltage() }, warnBelow, failBelow))
@@ -178,9 +216,9 @@ class MonitorBuilder(private val monitors: MonitorRegistry) {
     }
 
     fun currentDraw(
-        name: String,
-        warnAbove: Double,
-        failAbove: Double,
+        name: String = "current",
+        warnAbove: Double = Monitors.DEFAULT_CURRENT_WARN_AMPS,
+        failAbove: Double = Monitors.DEFAULT_CURRENT_FAIL_AMPS,
         amps: () -> Double,
     ) {
         monitors.add(Monitors.currentDraw(name, { amps() }, warnAbove, failAbove))
@@ -198,18 +236,54 @@ class MonitorBuilder(private val monitors: MonitorRegistry) {
     /** Freshness monitor over a last-update timestamp in clock nanos. */
     fun stale(
         name: String,
-        warnAgeSeconds: Double,
-        failAgeSeconds: Double,
+        warnAgeSeconds: Double = Monitors.DEFAULT_STALE_WARN_SECONDS,
+        failAgeSeconds: Double = Monitors.DEFAULT_STALE_FAIL_SECONDS,
         lastUpdateNanos: () -> Long,
     ) {
         monitors.add(Monitors.stale(name, { lastUpdateNanos() }, warnAgeSeconds, failAgeSeconds))
     }
 
     /** Loop-time monitor measuring the gap between registry ticks. */
-    fun loopTime(name: String = "loop", warnMillis: Double, failMillis: Double): LoopMonitor {
+    fun loopTime(
+        name: String = "loop",
+        warnMillis: Double = LoopMonitor.DEFAULT_WARN_MILLIS,
+        failMillis: Double = LoopMonitor.DEFAULT_FAIL_MILLIS,
+    ): LoopMonitor {
         val monitor = LoopMonitor(name, warnMillis, failMillis)
         monitors.add(monitor)
         return monitor
+    }
+
+    /** Passes while the condition holds, warns when it drops. */
+    fun booleanWarnMonitor(
+        name: String,
+        okMessage: String = "ok",
+        warnMessage: String = "warning",
+        condition: () -> Boolean,
+    ) {
+        monitors.add(Monitors.booleanWarnMonitor(name, { condition() }, okMessage, warnMessage))
+    }
+
+    /** Range monitor: fail outside [min, max], warn near an edge. */
+    fun range(
+        name: String,
+        min: Double,
+        max: Double,
+        warnMargin: Double = 0.0,
+        unit: String = "",
+        value: () -> Double,
+    ) {
+        monitors.add(Monitors.range(name, { value() }, min, max, warnMargin, unit))
+    }
+
+    /** Freshness monitor when the source already reports its age in seconds. */
+    fun age(
+        name: String,
+        warnAgeSeconds: Double = Monitors.DEFAULT_STALE_WARN_SECONDS,
+        failAgeSeconds: Double = Monitors.DEFAULT_STALE_FAIL_SECONDS,
+        ageSeconds: () -> Double,
+    ) {
+        monitors.add(Monitors.age(name, { ageSeconds() }, warnAgeSeconds, failAgeSeconds))
     }
 
     /** Jam/stall detector; see [StallMonitor]. */

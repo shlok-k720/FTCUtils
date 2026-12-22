@@ -1,6 +1,5 @@
 package com.rmsftc.utils.power.examples
 
-import com.rmsftc.utils.power.CurrentPriority
 import com.rmsftc.utils.power.measured
 import com.rmsftc.utils.power.powerSystem
 
@@ -9,7 +8,8 @@ import com.rmsftc.utils.power.powerSystem
  * test build; not run as a test. In a real OpMode the voltage
  * supplier reads the hub voltage sensor, the scheduler bodies do
  * the actual hardware reads/writes, and the scaled powers go to
- * the motors.
+ * the motors. Defaults not spelled out: 18 A budget, warn 11.5 V /
+ * critical 10.5 V (shown once below as the tuning point).
  */
 class PowerExampleKt {
 
@@ -19,48 +19,53 @@ class PowerExampleKt {
     var shooterPower = 0.0
     var intakePower = 0.0
     private var encoderTicks = 0.0
+    private var servoPosition = 0.0
 
+    // Flat DSL: tuning as properties, registrations at top level.
+    // Photon-style writes queue all loop and flush once (runLoop
+    // does it); in a real OpMode LynxBulkCache.install(hardwareMap,
+    // power) sets the hubs to manual bulk caching.
     private val power = powerSystem {
         voltage { batteryVolts }
-        brownout {
-            warnVoltage = 11.5
-            criticalVoltage = 10.5
-        }
-        budget(amps = 18.0, reserveAmps = 1.0) {
-            consumer("drive", CurrentPriority.CRITICAL, maxAmps = 12.0)
-            consumer("shooter", CurrentPriority.HIGH, minAmps = 1.5)
-            consumer("intake")
-            consumer("leds", CurrentPriority.SHEDDABLE)
-        }
-        scheduler(maxTasksPerLoop = 4) {
-            read("encoders", every = 1) { encoderTicks++ }
-            read("imu", every = 2) { /* imu.update() */ }
-            read("color", every = 5) { /* color.update() */ }
-            write("servos", every = 2) { /* servos.write() */ }
-        }
-        profiler(loopBudgetMillis = 20.0)
+        brownout(11.5, 10.5)
+        reserveAmps = 1.0
+        loopBudgetMillis = 20.0
+        maxTasksPerLoop = 4
+        critical("drive", maxAmps = 12.0)
+        high("shooter", minAmps = 1.5)
+        consumer("intake")
+        sheddable("leds")
+        read("encoders") { encoderTicks++ }
+        read("imu", every = 2) { /* imu.update() */ }
+        read("color", every = 5) { /* color.update() */ }
+        write("servos", every = 2) { servoPosition = 0.5 }
+        onBrownout { println(it.line()) }
+        motor("drive", hub = "control") { drivePower = it }
+        servo("claw", hub = "expansion", tolerance = 0.002,
+            maxRefreshHz = 50.0) { servoPosition = it }
+        parallelize(servos = false) // servo power module
+        bulkRead("control", "encoder") { encoderTicks }
     }
 
     /** Call every loop with the powers you want to write. */
     fun loop(wantDrive: Double, wantShooter: Double, wantIntake: Double): String {
-        power.loop()
-
-        power.profiler().measured("drive-math") {
-            // ... follower / PID math ...
+        // Bulk snapshot + voltage/brownout derate + due reads/writes
+        // + loop timing, then the body, then queued writes flush.
+        power.runLoop {
+            power.measured("drive-math") {
+                // ... follower / PID math ...
+            }
+            power.requestPower("drive", wantDrive, 9.6)
+                .requestPower("shooter", wantShooter, 6.0)
+                .requestPower("intake", wantIntake, 4.0)
+                .request("leds", 0.5)
+                .allocate()
+            shooterPower = power.applyToPower("shooter", wantShooter)
+            intakePower = power.applyToPower("intake", wantIntake)
+            // Queue instead of writing directly; unchanged/coalesced
+            // values never reach the bus.
+            power.queueScaled("drive", wantDrive).queue("claw", 0.5)
         }
-
-        val allocation = power.budget()
-            .requestPower("drive", wantDrive, 9.6)
-            .requestPower("shooter", wantShooter, 6.0)
-            .requestPower("intake", wantIntake, 4.0)
-            .request("leds", 0.5)
-            .allocate()
-
-        drivePower = allocation.applyToPower("drive", wantDrive)
-        shooterPower = allocation.applyToPower("shooter", wantShooter)
-        intakePower = allocation.applyToPower("intake", wantIntake)
-        // driveMotor.power = drivePower; etc.
-
         return power.summary()
     }
 }

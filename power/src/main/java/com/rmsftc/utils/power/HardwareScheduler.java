@@ -154,16 +154,37 @@ public final class HardwareScheduler {
         return this;
     }
 
+    /** A {@link TaskKind#READ} task every loop. */
+    public HardwareScheduler read(String name, Runnable body) {
+        return read(name, 1, body);
+    }
+
     /** A {@link TaskKind#READ} task every {@code periodLoops} loops. */
     public HardwareScheduler read(String name, int periodLoops,
                                   Runnable body) {
         return register(name, TaskKind.READ, periodLoops, body);
     }
 
+    /** A {@link TaskKind#WRITE} task every loop. */
+    public HardwareScheduler write(String name, Runnable body) {
+        return write(name, 1, body);
+    }
+
     /** A {@link TaskKind#WRITE} task every {@code periodLoops} loops. */
     public HardwareScheduler write(String name, int periodLoops,
                                    Runnable body) {
         return register(name, TaskKind.WRITE, periodLoops, body);
+    }
+
+    /** An {@link TaskKind#OTHER} task every loop. */
+    public HardwareScheduler task(String name, Runnable body) {
+        return task(name, 1, body);
+    }
+
+    /** An {@link TaskKind#OTHER} task every {@code periodLoops} loops. */
+    public HardwareScheduler task(String name, int periodLoops,
+                                  Runnable body) {
+        return register(name, TaskKind.OTHER, periodLoops, body);
     }
 
     /**
@@ -210,6 +231,12 @@ public final class HardwareScheduler {
         tasks.put(name, new Task(name, kind, 1, 0, 0, body, true,
                 loopIndex + delayLoops));
         return this;
+    }
+
+    /** One-shot {@link TaskKind#OTHER} task; see {@link #oneShot}. */
+    public HardwareScheduler oneShot(String name, int delayLoops,
+                                     Runnable body) {
+        return oneShot(name, TaskKind.OTHER, delayLoops, body);
     }
 
     private int autoPhase(int periodLoops) {
@@ -282,6 +309,12 @@ public final class HardwareScheduler {
 
     public synchronized int getMaxTasksPerLoop() { return maxTasksPerLoop; }
 
+    /** Chainable {@link #setMaxTasksPerLoop}. */
+    public HardwareScheduler withMaxTasksPerLoop(int maxTasksPerLoop) {
+        setMaxTasksPerLoop(maxTasksPerLoop);
+        return this;
+    }
+
     /**
      * Time budget for one {@link #runDue()} in milliseconds;
      * 0 (default) = no budget. Checked before each task after the
@@ -297,6 +330,12 @@ public final class HardwareScheduler {
 
     public synchronized double getTimeBudgetMillis() {
         return timeBudgetMillis;
+    }
+
+    /** Chainable {@link #setTimeBudgetMillis}. */
+    public HardwareScheduler withTimeBudgetMillis(double millis) {
+        setTimeBudgetMillis(millis);
+        return this;
     }
 
     // ---- running -------------------------------------------------------

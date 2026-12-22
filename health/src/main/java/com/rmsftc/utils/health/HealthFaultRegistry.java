@@ -130,6 +130,17 @@ public final class HealthFaultRegistry {
         return this;
     }
 
+    /** Registers a fault code and severity, no source/description. */
+    public HealthFaultRegistry register(String code, FaultSeverity severity) {
+        return register(FaultDefinition.of(code, severity));
+    }
+
+    /** Registers a fault code with severity, owning subsystem, and description. */
+    public HealthFaultRegistry register(String code, FaultSeverity severity,
+                                        String source, String description) {
+        return register(FaultDefinition.of(code, severity, source, description));
+    }
+
     /** The registered definition for a code, or null. */
     public synchronized FaultDefinition getDefinition(String code) {
         return definitions.get(code);

@@ -28,6 +28,12 @@ import java.util.function.Supplier;
  */
 public final class HealthChecks {
 
+    /** Default battery warning threshold, volts: warn below this. */
+    public static final double DEFAULT_BATTERY_WARN_VOLTS = 12.0;
+
+    /** Default battery failure threshold, volts: fail below this. */
+    public static final double DEFAULT_BATTERY_FAIL_VOLTS = 11.0;
+
     private HealthChecks() {
     }
 
@@ -51,6 +57,17 @@ public final class HealthChecks {
                 : CheckResult.fail(name, failMessage));
     }
 
+    /** Boolean check with default messages ({@code "ok"} / {@code "failed"}). */
+    public static HealthCheck booleanCheck(String name, BooleanSupplier condition) {
+        return booleanCheck(name, condition, "ok", "failed");
+    }
+
+    /** Boolean check naming only what failure means; pass reads {@code "ok"}. */
+    public static HealthCheck booleanCheck(String name, BooleanSupplier condition,
+                                           String failMessage) {
+        return booleanCheck(name, condition, "ok", failMessage);
+    }
+
     /** Passes when the condition holds, warns (never fails) otherwise. */
     public static HealthCheck booleanWarnCheck(String name, BooleanSupplier condition,
                                                String passMessage, String warnMessage) {
@@ -58,6 +75,39 @@ public final class HealthChecks {
         return of(name, () -> condition.getAsBoolean()
                 ? CheckResult.pass(name, passMessage)
                 : CheckResult.warn(name, warnMessage));
+    }
+
+    /** Boolean warn check with default messages ({@code "ok"} / {@code "warning"}). */
+    public static HealthCheck booleanWarnCheck(String name, BooleanSupplier condition) {
+        return booleanWarnCheck(name, condition, "ok", "warning");
+    }
+
+    /** Boolean warn check naming only the warning; pass reads {@code "ok"}. */
+    public static HealthCheck booleanWarnCheck(String name, BooleanSupplier condition,
+                                               String warnMessage) {
+        return booleanWarnCheck(name, condition, "ok", warnMessage);
+    }
+
+    /**
+     * Optional boolean check in one call — the common
+     * {@code optional(booleanCheck(...))} nesting, flattened. Failure
+     * warns instead of benching the robot.
+     */
+    public static HealthCheck optionalBooleanCheck(String name,
+                                                   BooleanSupplier condition) {
+        return optional(booleanCheck(name, condition));
+    }
+
+    /** Optional boolean check naming what failure means. */
+    public static HealthCheck optionalBooleanCheck(String name,
+                                                   BooleanSupplier condition,
+                                                   String failMessage) {
+        return optional(booleanCheck(name, condition, failMessage));
+    }
+
+    /** Passes when the supplier returns non-null; failure reads {@code "missing"}. */
+    public static HealthCheck notNull(String name, Supplier<?> supplier) {
+        return notNull(name, supplier, "missing");
     }
 
     /** Passes when the supplier returns non-null (device found, config loaded). */
@@ -178,9 +228,28 @@ public final class HealthChecks {
         return inRange(name, supplier, min, max, 0, unit);
     }
 
+    /** {@link #atLeast} with no unit suffix on the reading. */
+    public static HealthCheck atLeast(String name, DoubleSupplier supplier,
+                                      double warnBelow, double failBelow) {
+        return atLeast(name, supplier, warnBelow, failBelow, "");
+    }
+
+    /** {@link #atMost} with no unit suffix on the reading. */
+    public static HealthCheck atMost(String name, DoubleSupplier supplier,
+                                     double warnAbove, double failAbove) {
+        return atMost(name, supplier, warnAbove, failAbove, "");
+    }
+
+    /** {@link #inRange} with no warning margin and no unit suffix. */
+    public static HealthCheck inRange(String name, DoubleSupplier supplier,
+                                      double min, double max) {
+        return inRange(name, supplier, min, max, 0, "");
+    }
+
     /** Battery voltage with the usual FTC thresholds: warn below 12 V, fail below 11 V. */
     public static HealthCheck batteryVoltage(DoubleSupplier supplier) {
-        return batteryVoltage("battery", supplier, 12.0, 11.0);
+        return batteryVoltage("battery", supplier,
+                DEFAULT_BATTERY_WARN_VOLTS, DEFAULT_BATTERY_FAIL_VOLTS);
     }
 
     /** Battery voltage with team-chosen thresholds. */

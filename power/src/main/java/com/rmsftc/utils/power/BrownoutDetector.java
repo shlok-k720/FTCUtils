@@ -104,6 +104,12 @@ public final class BrownoutDetector {
         }
     }
 
+    /** Chainable {@link #addListener}. */
+    public BrownoutDetector listener(BrownoutListener listener) {
+        addListener(listener);
+        return this;
+    }
+
     public boolean removeListener(BrownoutListener listener) {
         synchronized (this) {
             return listeners.remove(listener);

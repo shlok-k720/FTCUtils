@@ -171,6 +171,21 @@ public final class PreflightReport {
         return out.toString();
     }
 
+    /**
+     * Summary line plus one indented line per problem (warnings and
+     * failures) — the init-time telemetry block in one call:
+     * {@code report.problemLines().forEach(telemetry::addLine)}.
+     * Passes are counted in the summary, not listed.
+     */
+    public List<String> problemLines() {
+        List<String> lines = new ArrayList<>();
+        lines.add(summary());
+        for (CheckResult problem : problems()) {
+            lines.add("  " + problem.line());
+        }
+        return lines;
+    }
+
     /** Summary line plus one line per check, for telemetry/log output. */
     public List<String> lines() {
         List<String> lines = new ArrayList<>();

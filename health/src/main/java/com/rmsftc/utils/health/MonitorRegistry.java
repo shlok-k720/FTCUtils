@@ -81,6 +81,15 @@ public final class MonitorRegistry {
         return this;
     }
 
+    /** Registers several monitors at once; duplicate names throw as in {@link #add}. */
+    public MonitorRegistry addAll(HealthMonitor... monitors) {
+        Objects.requireNonNull(monitors, "monitors");
+        for (HealthMonitor monitor : monitors) {
+            add(monitor);
+        }
+        return this;
+    }
+
     /** Removes a monitor and its last reading; true when one existed. */
     public synchronized boolean remove(String name) {
         lastReadings.remove(name);

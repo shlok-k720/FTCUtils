@@ -39,6 +39,11 @@ public final class CurrentConsumer {
         }
     }
 
+    /** A {@link CurrentPriority#NORMAL} consumer, no cap, no floor. */
+    public static CurrentConsumer of(String name) {
+        return of(name, CurrentPriority.NORMAL);
+    }
+
     /** A consumer with no cap and no floor. */
     public static CurrentConsumer of(String name, CurrentPriority priority) {
         return builder(name).priority(priority).build();
@@ -48,6 +53,49 @@ public final class CurrentConsumer {
     public static CurrentConsumer of(String name, CurrentPriority priority,
                                      double maxAmps) {
         return builder(name).priority(priority).maxAmps(maxAmps).build();
+    }
+
+    // Priority-named factories: CurrentConsumer.critical("drive", 12)
+    // instead of spelling the enum at every registration.
+
+    public static CurrentConsumer critical(String name) {
+        return of(name, CurrentPriority.CRITICAL);
+    }
+
+    public static CurrentConsumer critical(String name, double maxAmps) {
+        return of(name, CurrentPriority.CRITICAL, maxAmps);
+    }
+
+    public static CurrentConsumer high(String name) {
+        return of(name, CurrentPriority.HIGH);
+    }
+
+    public static CurrentConsumer high(String name, double maxAmps) {
+        return of(name, CurrentPriority.HIGH, maxAmps);
+    }
+
+    public static CurrentConsumer normal(String name) {
+        return of(name, CurrentPriority.NORMAL);
+    }
+
+    public static CurrentConsumer normal(String name, double maxAmps) {
+        return of(name, CurrentPriority.NORMAL, maxAmps);
+    }
+
+    public static CurrentConsumer low(String name) {
+        return of(name, CurrentPriority.LOW);
+    }
+
+    public static CurrentConsumer low(String name, double maxAmps) {
+        return of(name, CurrentPriority.LOW, maxAmps);
+    }
+
+    public static CurrentConsumer sheddable(String name) {
+        return of(name, CurrentPriority.SHEDDABLE);
+    }
+
+    public static CurrentConsumer sheddable(String name, double maxAmps) {
+        return of(name, CurrentPriority.SHEDDABLE, maxAmps);
     }
 
     public static Builder builder(String name) {

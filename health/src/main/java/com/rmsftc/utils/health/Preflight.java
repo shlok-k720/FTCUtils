@@ -93,6 +93,15 @@ public final class Preflight {
         return this;
     }
 
+    /** Registers several checks at once; duplicate names throw as in {@link #add}. */
+    public Preflight addAll(HealthCheck... checks) {
+        Objects.requireNonNull(checks, "checks");
+        for (HealthCheck check : checks) {
+            add(check);
+        }
+        return this;
+    }
+
     /** Convenience for {@code add(HealthChecks.of(name, body))}. */
     public Preflight add(String name, Callable<CheckResult> body) {
         return add(HealthChecks.of(name, body));

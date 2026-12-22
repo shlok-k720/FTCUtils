@@ -106,6 +106,33 @@ public final class CurrentBudget {
         return this;
     }
 
+    /** Registers a consumer without building one first. */
+    public CurrentBudget register(String name, CurrentPriority priority) {
+        return register(CurrentConsumer.of(name, priority));
+    }
+
+    /** Registers a consumer capped at {@code maxAmps}. */
+    public CurrentBudget register(String name, CurrentPriority priority,
+                                  double maxAmps) {
+        return register(CurrentConsumer.of(name, priority, maxAmps));
+    }
+
+    /** Registers a consumer with a cap and a floor ({@code minAmps}). */
+    public CurrentBudget register(String name, CurrentPriority priority,
+                                  double maxAmps, double minAmps) {
+        return register(CurrentConsumer.builder(name)
+                .priority(priority).maxAmps(maxAmps).minAmps(minAmps)
+                .build());
+    }
+
+    /** Registers a consumer with a floor and no cap. */
+    public CurrentBudget registerWithFloor(String name,
+                                           CurrentPriority priority,
+                                           double minAmps) {
+        return register(name, priority, Double.POSITIVE_INFINITY,
+                minAmps);
+    }
+
     /** Registers (or replaces) — for re-wiring between OpModes. */
     public synchronized CurrentBudget registerOrReplace(
             CurrentConsumer consumer) {
@@ -183,6 +210,12 @@ public final class CurrentBudget {
 
     public synchronized double getBudgetAmps() { return budgetAmps; }
 
+    /** Chainable {@link #setBudgetAmps}. */
+    public CurrentBudget withBudgetAmps(double budgetAmps) {
+        setBudgetAmps(budgetAmps);
+        return this;
+    }
+
     /**
      * Amps held back from allocation (hub, servos, sensors — draw
      * you do not budget per-mechanism).
@@ -195,6 +228,12 @@ public final class CurrentBudget {
     }
 
     public synchronized double getReserveAmps() { return reserveAmps; }
+
+    /** Chainable {@link #setReserveAmps}. */
+    public CurrentBudget withReserveAmps(double reserveAmps) {
+        setReserveAmps(reserveAmps);
+        return this;
+    }
 
     /**
      * Multiplier on the budget in [0, 1]; {@link PowerSystem}

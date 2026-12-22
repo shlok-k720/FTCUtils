@@ -60,6 +60,35 @@ public final class WriteChannel {
         return builder(name, kind, hub, writer).build();
     }
 
+    // Kind-named factories: WriteChannel.motor("fl", "control", fl::setPower)
+
+    public static WriteChannel motor(String name, DoubleConsumer writer) {
+        return of(name, WriteKind.MOTOR, writer);
+    }
+
+    public static WriteChannel motor(String name, String hub,
+                                     DoubleConsumer writer) {
+        return of(name, WriteKind.MOTOR, hub, writer);
+    }
+
+    public static WriteChannel servo(String name, DoubleConsumer writer) {
+        return of(name, WriteKind.SERVO, writer);
+    }
+
+    public static WriteChannel servo(String name, String hub,
+                                     DoubleConsumer writer) {
+        return of(name, WriteKind.SERVO, hub, writer);
+    }
+
+    public static WriteChannel crServo(String name, DoubleConsumer writer) {
+        return of(name, WriteKind.CR_SERVO, writer);
+    }
+
+    public static WriteChannel crServo(String name, String hub,
+                                       DoubleConsumer writer) {
+        return of(name, WriteKind.CR_SERVO, hub, writer);
+    }
+
     public static Builder builder(String name, WriteKind kind, String hub,
                                   DoubleConsumer writer) {
         return new Builder(name, kind, hub, writer);

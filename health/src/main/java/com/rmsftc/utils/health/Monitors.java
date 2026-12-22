@@ -16,6 +16,18 @@ import java.util.function.LongSupplier;
  */
 public final class Monitors {
 
+    /** Default current-draw warning threshold, amps (tune to your robot). */
+    public static final double DEFAULT_CURRENT_WARN_AMPS = 15.0;
+
+    /** Default current-draw failure threshold, amps (tune to your robot). */
+    public static final double DEFAULT_CURRENT_FAIL_AMPS = 18.0;
+
+    /** Default freshness warning age, seconds. */
+    public static final double DEFAULT_STALE_WARN_SECONDS = 0.25;
+
+    /** Default freshness failure age, seconds. */
+    public static final double DEFAULT_STALE_FAIL_SECONDS = 1.0;
+
     private Monitors() {
     }
 
@@ -123,9 +135,35 @@ public final class Monitors {
         });
     }
 
+    /** {@link #lowThreshold} with no unit suffix on the reading. */
+    public static HealthMonitor lowThreshold(String name, DoubleSupplier supplier,
+                                             double warnBelow, double failBelow) {
+        return lowThreshold(name, supplier, warnBelow, failBelow, "");
+    }
+
+    /** {@link #highThreshold} with no unit suffix on the reading. */
+    public static HealthMonitor highThreshold(String name, DoubleSupplier supplier,
+                                              double warnAbove, double failAbove) {
+        return highThreshold(name, supplier, warnAbove, failAbove, "");
+    }
+
+    /** {@link #range} with no warning margin and no unit suffix. */
+    public static HealthMonitor range(String name, DoubleSupplier supplier,
+                                      double min, double max) {
+        return range(name, supplier, min, max, 0, "");
+    }
+
+    /** {@link #range} with a warning margin and no unit suffix. */
+    public static HealthMonitor range(String name, DoubleSupplier supplier,
+                                      double min, double max, double warnMargin) {
+        return range(name, supplier, min, max, warnMargin, "");
+    }
+
     /** Battery voltage, warn below 12 V / fail below 11 V, category {@code power}. */
     public static HealthMonitor batteryVoltage(DoubleSupplier supplier) {
-        return batteryVoltage("battery", supplier, 12.0, 11.0);
+        return batteryVoltage("battery", supplier,
+                HealthChecks.DEFAULT_BATTERY_WARN_VOLTS,
+                HealthChecks.DEFAULT_BATTERY_FAIL_VOLTS);
     }
 
     /** Battery voltage with team-chosen thresholds. */
@@ -138,6 +176,78 @@ public final class Monitors {
     public static HealthMonitor currentDraw(String name, DoubleSupplier supplier,
                                             double warnAbove, double failAbove) {
         return category(highThreshold(name, supplier, warnAbove, failAbove, "A"), "power");
+    }
+
+    /**
+     * Current draw named {@code "current"} with the default
+     * thresholds (warn above {@link #DEFAULT_CURRENT_WARN_AMPS} A,
+     * fail above {@link #DEFAULT_CURRENT_FAIL_AMPS} A).
+     */
+    public static HealthMonitor currentDraw(DoubleSupplier supplier) {
+        return currentDraw("current", supplier);
+    }
+
+    /** Current draw with the default thresholds; see {@link #currentDraw(DoubleSupplier)}. */
+    public static HealthMonitor currentDraw(String name, DoubleSupplier supplier) {
+        return currentDraw(name, supplier,
+                DEFAULT_CURRENT_WARN_AMPS, DEFAULT_CURRENT_FAIL_AMPS);
+    }
+
+    /** Boolean monitor with default messages ({@code "ok"} / {@code "failed"}). */
+    public static HealthMonitor booleanMonitor(String name, BooleanSupplier condition) {
+        return booleanMonitor(name, condition, "ok", "failed");
+    }
+
+    /** Boolean monitor naming only what failure means; pass reads {@code "ok"}. */
+    public static HealthMonitor booleanMonitor(String name, BooleanSupplier condition,
+                                               String failMessage) {
+        return booleanMonitor(name, condition, "ok", failMessage);
+    }
+
+    /** Boolean warn monitor with default messages ({@code "ok"} / {@code "warning"}). */
+    public static HealthMonitor booleanWarnMonitor(String name,
+                                                   BooleanSupplier condition) {
+        return booleanWarnMonitor(name, condition, "ok", "warning");
+    }
+
+    /** Boolean warn monitor naming only the warning; pass reads {@code "ok"}. */
+    public static HealthMonitor booleanWarnMonitor(String name,
+                                                   BooleanSupplier condition,
+                                                   String warnMessage) {
+        return booleanWarnMonitor(name, condition, "ok", warnMessage);
+    }
+
+    /** Loop-time monitor named {@code "loop"} with the default thresholds. */
+    public static LoopMonitor loopTime() {
+        return new LoopMonitor();
+    }
+
+    /** Loop-time monitor named {@code "loop"}; warn/fail on the average, millis. */
+    public static LoopMonitor loopTime(double warnMillis, double failMillis) {
+        return new LoopMonitor(warnMillis, failMillis);
+    }
+
+    /** Loop-time monitor; warn/fail on the average loop time, millis. */
+    public static LoopMonitor loopTime(String name, double warnMillis,
+                                       double failMillis) {
+        return new LoopMonitor(name, warnMillis, failMillis);
+    }
+
+    /**
+     * Jam/stall detector with the {@link StallMonitor} defaults
+     * (min power 0.2, min velocity 1, warn after 0.5 s, fail after
+     * 1.5 s). Use the builder when those need tuning.
+     */
+    public static StallMonitor stall(String name, DoubleSupplier power,
+                                     DoubleSupplier velocity) {
+        return StallMonitor.builder(name).power(power).velocity(velocity).build();
+    }
+
+    /** Jam/stall detector naming the velocity floor, in the velocity's own unit. */
+    public static StallMonitor stall(String name, DoubleSupplier power,
+                                     DoubleSupplier velocity, double minVelocity) {
+        return StallMonitor.builder(name).power(power).velocity(velocity)
+                .minVelocity(minVelocity).build();
     }
 
     /** Passes while the condition holds, fails when it drops (connected, homed, …). */
@@ -190,6 +300,18 @@ public final class Monitors {
             }
             return ageReading(name, Math.max(0, age), warnAgeSeconds, failAgeSeconds);
         });
+    }
+
+    /** {@link #stale} with the default ages (warn 0.25 s, fail 1 s). */
+    public static HealthMonitor stale(String name, LongSupplier lastUpdateNanos) {
+        return stale(name, lastUpdateNanos,
+                DEFAULT_STALE_WARN_SECONDS, DEFAULT_STALE_FAIL_SECONDS);
+    }
+
+    /** {@link #age} with the default ages (warn 0.25 s, fail 1 s). */
+    public static HealthMonitor age(String name, DoubleSupplier ageSeconds) {
+        return age(name, ageSeconds,
+                DEFAULT_STALE_WARN_SECONDS, DEFAULT_STALE_FAIL_SECONDS);
     }
 
     private static MonitorReading ageReading(String name, double ageSeconds,

@@ -1,21 +1,16 @@
 package com.rmsftc.utils.health.examples;
 
-import com.rmsftc.utils.health.CheckResult;
-import com.rmsftc.utils.health.FaultDefinition;
 import com.rmsftc.utils.health.FaultSeverity;
-import com.rmsftc.utils.health.HealthChecks;
 import com.rmsftc.utils.health.HealthSystem;
-import com.rmsftc.utils.health.LoopMonitor;
-import com.rmsftc.utils.health.Monitors;
 import com.rmsftc.utils.health.PreflightReport;
-import com.rmsftc.utils.health.StallMonitor;
 
 /**
  * Smallest useful health wiring, in Java. Compile-checked by the
  * test build; not run as a test. In a real OpMode the suppliers read
  * the voltage sensor, the camera, and the shooter; the dashboard
  * page is {@code new HealthPage()} in the ftc module, showing this
- * same shared system.
+ * same shared system. Wire it once per process — registering the
+ * same check/monitor name twice throws.
  */
 public final class HealthExample {
 
@@ -25,41 +20,27 @@ public final class HealthExample {
     private double shooterPower;
     private double shooterRpm;
 
-    private final HealthSystem health = HealthSystem.shared();
-
-    public HealthExample() {
-        health.faults().register(FaultDefinition.of("shooter-jam",
-                FaultSeverity.CRITICAL, "shooter", "Ball stuck at the ramp"));
-        health.preflight()
-                .add(HealthChecks.batteryVoltage(() -> batteryVolts))
-                .add(HealthChecks.booleanCheck("camera",
-                        () -> cameraConnected, "connected", "not connected"))
-                .add(HealthChecks.optional(HealthChecks.booleanCheck("leds",
-                        () -> false, "connected", "not connected")));
-        health.monitors()
-                .add(Monitors.batteryVoltage(() -> batteryVolts))
-                .add(new LoopMonitor("loop", 25, 50))
-                .add(StallMonitor.builder("shooter-stall")
-                        .power(() -> shooterPower)
-                        .velocity(() -> shooterRpm)
-                        .minVelocity(200)
-                        .build());
-    }
+    private final HealthSystem health = HealthSystem.shared()
+            .registerFault("shooter-jam", FaultSeverity.CRITICAL,
+                    "shooter", "Ball stuck at the ramp")
+            .batteryCheck(() -> batteryVolts)
+            .booleanCheck("camera", () -> cameraConnected, "not connected")
+            .optionalBooleanCheck("leds", () -> false, "not connected")
+            .batteryMonitor(() -> batteryVolts)
+            .loopMonitor()
+            .stallMonitor("shooter-stall",
+                    () -> shooterPower, () -> shooterRpm, 200);
 
     /** Call at OpMode init; show problems before the match starts. */
     public boolean init() {
         PreflightReport report = health.runPreflight();
-        System.out.println(report.summary());
-        for (CheckResult problem : report.problems()) {
-            System.out.println("  " + problem.line());
-        }
+        report.problemLines().forEach(System.out::println);
         return report.isReady();
     }
 
     /** Call every loop; monitors raise/clear faults on transitions. */
     public void loop() {
-        health.updateMonitors();
-        System.out.println(health.summary());
+        System.out.println(health.tick());
     }
 
     public static void main(String[] args) {
@@ -70,8 +51,6 @@ public final class HealthExample {
         example.cameraConnected = false;
         example.init();
         example.loop();
-        for (String line : example.health.lines()) {
-            System.out.println(line);
-        }
+        example.health.lines().forEach(System.out::println);
     }
 }

@@ -23,6 +23,12 @@ public final class LoopMonitor implements HealthMonitor {
     /** Default rolling-window size, in loop iterations. */
     public static final int DEFAULT_WINDOW = 120;
 
+    /** Default warning threshold: average loop time above this, millis. */
+    public static final double DEFAULT_WARN_MILLIS = 25.0;
+
+    /** Default failure threshold: average loop time above this, millis. */
+    public static final double DEFAULT_FAIL_MILLIS = 50.0;
+
     private final String name;
     private final double warnMillis;
     private final double failMillis;
@@ -34,6 +40,16 @@ public final class LoopMonitor implements HealthMonitor {
     private double lastMillis = Double.NaN;
     private long lastUpdateNanos;
     private boolean measureOnUpdate = true;
+
+    /** Named {@code "loop"}, warning above 25 ms average, failing above 50 ms. */
+    public LoopMonitor() {
+        this("loop", DEFAULT_WARN_MILLIS, DEFAULT_FAIL_MILLIS);
+    }
+
+    /** Named {@code "loop"}; warn/fail on the average loop time, millis. */
+    public LoopMonitor(double warnMillis, double failMillis) {
+        this("loop", warnMillis, failMillis);
+    }
 
     /** Warn when the average loop exceeds {@code warnMillis}, fail past {@code failMillis}. */
     public LoopMonitor(String name, double warnMillis, double failMillis) {

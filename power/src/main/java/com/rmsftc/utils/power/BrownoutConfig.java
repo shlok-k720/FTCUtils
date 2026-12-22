@@ -115,6 +115,12 @@ public final class BrownoutConfig {
         return builder().build();
     }
 
+    /** Thresholds only; every other knob at its default. */
+    public static BrownoutConfig of(double warnVoltage,
+                                    double criticalVoltage) {
+        return builder().thresholds(warnVoltage, criticalVoltage).build();
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -181,6 +187,14 @@ public final class BrownoutConfig {
         private double sagRateWarnVoltsPerSecond = 2.0;
 
         private Builder() { }
+
+        /** Both thresholds in one call. */
+        public Builder thresholds(double warnVoltage,
+                                  double criticalVoltage) {
+            this.warnVoltage = warnVoltage;
+            this.criticalVoltage = criticalVoltage;
+            return this;
+        }
 
         public Builder warnVoltage(double volts) {
             this.warnVoltage = volts; return this;

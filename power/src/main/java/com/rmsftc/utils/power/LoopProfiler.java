@@ -72,6 +72,12 @@ public final class LoopProfiler {
         this(clock, DEFAULT_WINDOW_SIZE);
     }
 
+    /** Shared clock, with a loop overrun budget in milliseconds. */
+    public LoopProfiler(double loopBudgetMillis) {
+        this(null, DEFAULT_WINDOW_SIZE);
+        setLoopBudgetMillis(loopBudgetMillis);
+    }
+
     public LoopProfiler(Clock clock, int windowSize) {
         if (windowSize < 8) {
             throw new IllegalArgumentException("windowSize must be >= 8");
@@ -241,6 +247,12 @@ public final class LoopProfiler {
 
     public synchronized double getLoopBudgetMillis() {
         return loopBudgetMillis;
+    }
+
+    /** Chainable {@link #setLoopBudgetMillis}. */
+    public LoopProfiler withLoopBudgetMillis(double millis) {
+        setLoopBudgetMillis(millis);
+        return this;
     }
 
     public synchronized long getLoopCount() { return loopCount; }

@@ -1,17 +1,18 @@
 package com.rmsftc.utils.health.examples
 
-import com.rmsftc.utils.health.CheckResult
 import com.rmsftc.utils.health.FaultSeverity
 import com.rmsftc.utils.health.HealthSystem
-import com.rmsftc.utils.health.healthSystem
 import com.rmsftc.utils.health.ready
+import com.rmsftc.utils.health.sharedHealthSystem
 
 /**
  * Smallest useful health wiring, in Kotlin. Compile-checked by the
  * test build; not run as a test. In a real OpMode the suppliers read
  * the voltage sensor, the camera, and the shooter; the dashboard
- * page is `HealthPage()` in the ftc module, showing the shared
- * system.
+ * page is `HealthPage()` in the ftc module, showing this same
+ * shared system. Wire it once per process — registering the same
+ * check/monitor name twice throws. Use `healthSystem { ... }`
+ * instead when an isolated (non-shared) system is wanted.
  */
 class HealthExampleKt {
     // Stand-ins for hardware readings.
@@ -20,37 +21,31 @@ class HealthExampleKt {
     var shooterPower = 0.0
     var shooterRpm = 0.0
 
-    val health: HealthSystem = healthSystem {
+    val health: HealthSystem = sharedHealthSystem {
         fault("shooter-jam", FaultSeverity.CRITICAL, "shooter", "Ball stuck at the ramp")
         preflight {
             batteryVoltage { batteryVolts }
             booleanCheck("camera", failMessage = "not connected") { cameraConnected }
-            optionalCheck("leds") { CheckResult.fail("leds", "not connected") }
+            optionalBooleanCheck("leds", failMessage = "not connected") { false }
         }
         monitors {
             batteryVoltage { batteryVolts }
-            loopTime(warnMillis = 25.0, failMillis = 50.0)
-            stall(
-                "shooter-stall",
-                minVelocity = 200.0,
-                power = { shooterPower },
-                velocity = { shooterRpm },
-            )
+            loopTime()
+            stall("shooter-stall", minVelocity = 200.0,
+                power = { shooterPower }, velocity = { shooterRpm })
         }
     }
 
     /** Call at OpMode init; show problems before the match starts. */
     fun init(): Boolean {
         val report = health.runPreflight()
-        println(report.summary())
-        report.problems().forEach { println("  ${it.line()}") }
+        report.problemLines().forEach(::println)
         return report.isReady
     }
 
     /** Call every loop; monitors raise/clear faults on transitions. */
     fun loop() {
-        health.updateMonitors()
-        println(health.summary())
+        println(health.tick())
         check(health.ready || health.faults().hasActiveFaults())
     }
 }

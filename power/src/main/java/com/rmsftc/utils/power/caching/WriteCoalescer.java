@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.function.DoubleConsumer;
 
 /**
  * Photon-style write batching for motor/servo outputs, pure JVM:
@@ -123,8 +124,47 @@ public final class WriteCoalescer {
     }
 
     public WriteCoalescer register(String name, WriteKind kind, String hub,
-                                   java.util.function.DoubleConsumer writer) {
+                                   DoubleConsumer writer) {
         return register(WriteChannel.of(name, kind, hub, writer));
+    }
+
+    // Kind-named registration: writes.motor("fl", "control", fl::setPower)
+    // instead of writes.register(WriteChannel.of(...)).
+
+    public WriteCoalescer motor(String name, DoubleConsumer writer) {
+        return register(WriteChannel.motor(name, writer));
+    }
+
+    public WriteCoalescer motor(String name, String hub,
+                                DoubleConsumer writer) {
+        return register(WriteChannel.motor(name, hub, writer));
+    }
+
+    public WriteCoalescer servo(String name, DoubleConsumer writer) {
+        return register(WriteChannel.servo(name, writer));
+    }
+
+    public WriteCoalescer servo(String name, String hub,
+                                DoubleConsumer writer) {
+        return register(WriteChannel.servo(name, hub, writer));
+    }
+
+    /** Servo with cache tolerance and refresh-rate cap. */
+    public WriteCoalescer servo(String name, String hub, double tolerance,
+                                double maxRefreshHz,
+                                DoubleConsumer writer) {
+        return register(WriteChannel
+                .builder(name, WriteKind.SERVO, hub, writer)
+                .tolerance(tolerance).maxRefreshHz(maxRefreshHz).build());
+    }
+
+    public WriteCoalescer crServo(String name, DoubleConsumer writer) {
+        return register(WriteChannel.crServo(name, writer));
+    }
+
+    public WriteCoalescer crServo(String name, String hub,
+                                  DoubleConsumer writer) {
+        return register(WriteChannel.crServo(name, hub, writer));
     }
 
     public synchronized boolean unregister(String name) {
@@ -160,6 +200,16 @@ public final class WriteCoalescer {
 
     public synchronized boolean isParallelizeServos() {
         return parallelizeServos;
+    }
+
+    /**
+     * Both Photon parallel switches in one chainable call; see
+     * {@link #setParallelizeMotors} / {@link #setParallelizeServos}.
+     */
+    public WriteCoalescer parallelize(boolean motors, boolean servos) {
+        setParallelizeMotors(motors);
+        setParallelizeServos(servos);
+        return this;
     }
 
     /** Assumed bus cost of one write, for saved-time estimates. */
